@@ -40,12 +40,10 @@ public final class Missao {
 
     static void iniciar(MinecraftServer server, ServerPlayerEntity alvo) {
         ServerWorld aqui = server.getOverworld();
-        naveAqui = Incursao.posicaoPerto(aqui, alvo.getBlockPos(), 8, 14);
-        construir(aqui, naveAqui, antesAqui);
+        naveAqui = null;
         aberta = true;
         plantada = false;
-        Incursao.avisar(server, "§eCrie uma bomba e leve até a outra Terra. Nave em X " + naveAqui.getX()
-                + " Y " + naveAqui.getY() + " Z " + naveAqui.getZ() + " (clique no console).");
+        Incursao.avisar(server, "§eCrie a bomba e o kit da nave. Use o kit no chão para construí-la.");
     }
 
     static void registrar() {
@@ -56,6 +54,14 @@ public final class Missao {
             BlockPos pos = hit.getBlockPos();
             boolean la = world.getRegistryKey() == OUTRA;
 
+            if (item.isOf(IncursaoMod.NAVE)) {
+                if (aberta && !la && naveAqui == null && world.getRegistryKey() == World.OVERWORLD) {
+                    naveAqui = pos.up();
+                    construir(p.getServerWorld(), naveAqui, antesAqui);
+                    item.decrement(1);
+                } else p.sendMessage(Text.literal("§7A nave só pode ser montada na sua Terra, durante uma incursão, e uma vez."), true);
+                return ActionResult.FAIL;
+            }
             if (aberta && pos.equals(la ? naveLa : naveAqui)) {
                 if (!viagens.containsKey(p.getUuid())) decolar(p, la);
                 return ActionResult.SUCCESS;
@@ -90,7 +96,8 @@ public final class Missao {
         if (la == null) return;
         relogio++;
         if (!aberta) { // ninguém fica preso do outro lado (nem após reiniciar o jogo)
-            for (ServerPlayerEntity p : List.copyOf(la.getPlayers())) voltar(server, p);
+            for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
+                if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
             return;
         }
         for (UUID id : List.copyOf(viagens.keySet())) {
@@ -114,7 +121,7 @@ public final class Missao {
             guardar(la, p);
         }
         if (relogio % 20 == 0) { // o console volta se for destruído
-            if (!aqui.getBlockState(naveAqui).isOf(Blocks.LODESTONE))
+            if (naveAqui != null && !aqui.getBlockState(naveAqui).isOf(Blocks.LODESTONE))
                 aqui.setBlockState(naveAqui, Blocks.LODESTONE.getDefaultState());
             if (naveLa != null && !la.getPlayers().isEmpty() && !la.getBlockState(naveLa).isOf(Blocks.LODESTONE))
                 la.setBlockState(naveLa, Blocks.LODESTONE.getDefaultState());
@@ -161,13 +168,26 @@ public final class Missao {
         p.teleport(aqui, destino.getX() + 1.5, destino.getY(), destino.getZ() + 0.5, p.getYaw(), 0);
     }
 
+    /** Sua Terra vai cair: quem está do outro lado fica lá. */
+    static void prender(MinecraftServer server) {
+        aberta = false;
+        viagens.clear();
+        for (ServerPlayerEntity p : server.getWorld(OUTRA).getPlayers()) p.addCommandTag(Viagem.NA_OUTRA);
+    }
+
+    static void resgatar(MinecraftServer server) {
+        for (ServerPlayerEntity p : List.copyOf(server.getPlayerManager().getPlayerList()))
+            if (p.removeScoreboardTag(Viagem.NA_OUTRA) | p.removeScoreboardTag(Viagem.NO_ESPACO)) voltar(server, p);
+    }
+
     /** Traz todos de volta e fecha a rota entre os mundos. */
     static void fechar(MinecraftServer server) {
         ServerWorld la = server.getWorld(OUTRA);
         aberta = false;
         viagens.clear();
         if (la == null) return;
-        for (ServerPlayerEntity p : List.copyOf(la.getPlayers())) voltar(server, p);
+        for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
+            if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
         for (UUID id : guardas) {
             Entity e = la.getEntity(id);
             if (e != null) e.discard();
@@ -189,7 +209,7 @@ public final class Missao {
         plantada = false;
     }
 
-    private static void construir(ServerWorld mundo, BlockPos c, Map<BlockPos, BlockState> antes) {
+    static void construir(ServerWorld mundo, BlockPos c, Map<BlockPos, BlockState> antes) {
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y <= 3; y++) {
             BlockPos pos = c.add(x, y, z);
             boolean canto = Math.abs(x) == 2 && Math.abs(z) == 2;

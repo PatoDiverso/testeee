@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","pattern":["IRI","TDT","ITI"],"key":{"I":{"item":"minecraft:iron_ingot"},"R":{"item":"minecraft:redstone"},"T":{"item":"minecraft:tnt"},"D":{"item":"minecraft:diamond"}},"result":{"item":"incursao:bomba"}}

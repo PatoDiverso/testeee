@@ -32,6 +32,7 @@ public class IncursaoClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.isPaused()) return;
             relogio++;
+            Ventania.tick(client, depois ? -1 : progresso);
             if (client.world == null || (viagem >= 0 && ++viagem > 110)) viagem = -1;
             if (client.world == null) cena = -1;
             else if (cena >= 0 && ++cena > (tipo == 0 ? 240 : 200)) cena = -1;

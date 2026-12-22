@@ -83,13 +83,14 @@ public final class Incursao {
             if (mundo.getBlockState(nucleo).isAir()) mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
             nucleo = null;
             cutscene(server, 7f);
+            for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) Viagem.exilarNoEspaco(p);
             encerrar(server);
             return;
         }
         if (tempo >= total) {
             // primeiro a cutscene (12 s), depois o desastre
             if (tempo == total) {
-                Missao.fechar(server);
+                Missao.prender(server);
                 barra.clearPlayers();
                 for (ServerPlayerEntity p : mundo.getPlayers()) {
                     p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
@@ -185,7 +186,7 @@ public final class Incursao {
                 mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
                         destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
             }
-            if (!p.isCreative() && !p.isSpectator()) p.kill();
+            Viagem.exilarNoEspaco(p);
         }
         ativa = false;
         if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
