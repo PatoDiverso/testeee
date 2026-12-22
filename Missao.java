@@ -130,28 +130,32 @@ public final class Missao {
         if (relogio % 400 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
     }
 
-    /** O mundo morto: fogo, magma e explosões ao redor de quem chega. */
+    /** Um overworld em ruínas: grama morta, árvores peladas, crateras e fogo. */
     private static void inferno(ServerWorld la, ServerPlayerEntity p) {
-        for (int i = 0; i < 8; i++) {
-            BlockPos ar = Incursao.posicaoPerto(la, p.getBlockPos(), 6, 32);
-            BlockState chao = la.getBlockState(ar.down());
-            if (ar.getSquaredDistance(naveLa) < 64 || !la.getBlockState(ar).isAir()
-                    || !(chao.isOf(Blocks.BASALT) || chao.isOf(Blocks.BLACKSTONE))) continue;
-            if (i == 0) la.setBlockState(ar.down(), Blocks.MAGMA_BLOCK.getDefaultState());
-            la.setBlockState(ar, Blocks.FIRE.getDefaultState());
+        for (int i = 0; i < 1500; i++) {
+            BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-80, 80), 0, la.random.nextBetween(-80, 80));
+            BlockPos chao = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ar).down();
+            if (chao.getSquaredDistance(naveLa) < 64) continue;
+            BlockState s = la.getBlockState(chao);
+            if (s.isIn(net.minecraft.registry.tag.BlockTags.LEAVES))
+                la.setBlockState(chao, Blocks.AIR.getDefaultState(), 18);
+            else if (s.isOf(Blocks.GRASS_BLOCK)) {
+                la.setBlockState(chao, Blocks.COARSE_DIRT.getDefaultState(), 18);
+                if (la.random.nextInt(60) == 0) la.setBlockState(chao.up(), Blocks.FIRE.getDefaultState());
+                else la.setBlockState(chao.up(), Blocks.AIR.getDefaultState(), 18);
+            }
         }
-        if (relogio % 30 == 0) {
-            BlockPos alvo = Incursao.posicaoPerto(la, p.getBlockPos(), 14, 36);
-            if (alvo.getSquaredDistance(naveLa) > 100)
-                la.createExplosion(null, alvo.getX(), alvo.getY(), alvo.getZ(), 4f, World.ExplosionSourceType.NONE);
+        if (relogio % 20 == 0) {
+            BlockPos c = Incursao.posicaoPerto(la, p.getBlockPos(), 16, 64);
+            if (c.getSquaredDistance(naveLa) > 200)
+                la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, World.ExplosionSourceType.TNT);
         }
-        la.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA, p.getX(), p.getY(), p.getZ(), 6, 12, 1, 12, 0);
     }
 
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
         guardas.removeIf(id -> la.getEntity(id) == null);
         for (int i = 0; i < 3 && guardas.size() < 9; i++) {
-            EntityType<?> tipo = i == 0 ? EntityType.VINDICATOR : EntityType.PILLAGER;
+            EntityType<?> tipo = Invasor.TIPO;
             Entity e = tipo.spawn(la, Incursao.posicaoPerto(la, p.getBlockPos(), 16, 28), SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {
                 mob.setCustomName(Text.literal("§cDefensor do outro mundo"));

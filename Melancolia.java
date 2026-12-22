@@ -136,22 +136,28 @@ final class Melancolia {
     }
 
     /** Quanto mais perto a outra Terra, maiores e mais frequentes as crateras. */
+    private static final List<BlockPos> focos = new ArrayList<>();
+
     private static void abalos(ServerWorld mundo, int tempo, float progresso) {
-        if (progresso < 0.25f || tempo % (int) (200 - 180 * progresso) != 0 || mudancas.size() > 90000) return;
-        int raio = 1 + (int) (progresso * 4);
-        for (ServerPlayerEntity p : mundo.getPlayers()) {
-            BlockPos c = Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 40).down();
+        // colunas de fumaça visíveis de longe
+        if (tempo % 20 == 0) for (BlockPos f : focos) for (ServerPlayerEntity p : mundo.getPlayers())
+            mundo.spawnParticles(p, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, true,
+                    f.getX(), f.getY() + 1, f.getZ(), 6, 2, 1, 2, 0.01);
+        if (progresso < 0.15f || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 250000) return;
+        int longe = Math.max(64, mundo.getServer().getPlayerManager().getViewDistance() * 16);
+        for (ServerPlayerEntity p : mundo.getPlayers()) for (int n = 0; n < 4; n++) {
+            BlockPos c = Incursao.posicaoPerto(mundo, p.getBlockPos(), n == 0 ? 10 : 40, n == 0 ? 40 : longe).down();
+            int raio = 2 + (int) (progresso * (n == 0 ? 3 : 6));
             for (BlockPos pos : BlockPos.iterate(c.add(-raio, -raio, -raio), c.add(raio, raio, raio))) {
                 double d = pos.getSquaredDistance(c);
                 BlockState s = mundo.getBlockState(pos);
-                // só terreno natural: construções ficam inteiras
                 if (d > raio * raio || !(s.isIn(BlockTags.DIRT) || s.isIn(BlockTags.LOGS) || s.isIn(BlockTags.LEAVES)
                         || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))) continue;
-                boolean fundo = pos.getY() < c.getY() - raio / 2;
-                trocar(mundo, pos.toImmutable(), (fundo ? Blocks.MAGMA_BLOCK : Blocks.AIR).getDefaultState());
+                trocar(mundo, pos.toImmutable(), (pos.getY() < c.getY() - raio / 2 ? Blocks.MAGMA_BLOCK : Blocks.AIR).getDefaultState());
             }
-            mundo.createExplosion(null, c.getX(), c.getY() + 1, c.getZ(), 1f + 3 * progresso,
-                    World.ExplosionSourceType.NONE);
+            mundo.createExplosion(null, c.getX(), c.getY() + 1, c.getZ(), 1f + 3 * progresso, World.ExplosionSourceType.NONE);
+            focos.add(c.down(raio / 2));
+            if (focos.size() > 30) focos.remove(0);
         }
     }
 
@@ -208,12 +214,12 @@ final class Melancolia {
             if (p.isCreative() || p.isSpectator()) continue;
             if (tempo % 400 == 60) {
                 p.sendMessage(Text.literal("§cEles atravessaram. Querem salvar a própria casa."), true);
-                EntityType<?>[] tipos = {EntityType.HUSK, EntityType.VINDICATOR, EntityType.PILLAGER};
+                EntityType<?>[] tipos = {Invasor.TIPO};
                 for (int i = 0; i < 2 + (int) (3 * progresso) && inimigos.size() < 16; i++)
                     soldado(mundo, p, tipos[mundo.random.nextInt(tipos.length)], "§cSoldado da outra Terra");
             }
             if (!chefeVeio && progresso > 0.6f) {
-                MobEntity chefe = soldado(mundo, p, EntityType.WITHER_SKELETON, "§4§lO Último Guardião");
+                MobEntity chefe = soldado(mundo, p, Invasor.TIPO, "§4§lO Último Guardião");
                 if (chefe != null) {
                     chefeVeio = true;
                     chefe.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(150);
@@ -297,7 +303,7 @@ final class Melancolia {
             if (tempo % 3 == 0) mundo.spawnParticles(ParticleTypes.REVERSE_PORTAL,
                     pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 0.5, 40, 0.15, 1.8, 0.15, 0.02);
             if (f.getValue() % 300 == 0 && inimigos.size() < 20 && !mundo.getPlayers().isEmpty()) {
-                MobEntity m = soldado(mundo, mundo.getPlayers().get(0), EntityType.VINDICATOR, "§5Vindo da fenda");
+                MobEntity m = soldado(mundo, mundo.getPlayers().get(0), Invasor.TIPO, "§5Vindo da fenda");
                 if (m != null) m.refreshPositionAfterTeleport(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
             }
             return f.getValue() <= 0;
@@ -319,7 +325,7 @@ final class Melancolia {
             queimando.putIfAbsent(chao.toImmutable(), 20 + mundo.random.nextInt(40));
     }
 
-    private static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
+    static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
         BlockState antes = mundo.getBlockState(pos);
         Mudanca velha = mudancas.get(pos);
         mudancas.put(pos.toImmutable(), new Mudanca(velha == null ? antes : velha.antes(), novo));
@@ -333,6 +339,7 @@ final class Melancolia {
                 mundo.setBlockState(pos, m.antes(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
         });
         mudancas.clear();
+        focos.clear();
         meteoros.clear();
         fendas.clear();
         for (UUID id : rochas.keySet()) {

@@ -164,7 +164,7 @@ public final class Incursao {
             Entity e = mundo.getEntity(id);
             return e == null || !e.isAlive();
         });
-        EntityType<?>[] tipos = {EntityType.HUSK, EntityType.ENDERMAN, EntityType.WITCH};
+        EntityType<?>[] tipos = {Invasor.TIPO};
         for (int i = 0; i < 3 && invasores.size() < 12; i++) {
             EntityType<?> tipo = tipos[mundo.random.nextInt(tipos.length)];
             Entity e = tipo.spawn(mundo, posicaoPerto(mundo, p.getBlockPos(), 12, 24), SpawnReason.EVENT);

@@ -16,6 +16,8 @@ public class IncursaoClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
+                com.exemplo.incursao.Invasor.TIPO, InvasorRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {

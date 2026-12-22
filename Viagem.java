@@ -27,7 +27,7 @@ import java.util.HashMap;
 final class Viagem {
     static final String NO_ESPACO = "incursao_preso_espaco", NA_OUTRA = "incursao_preso_outra";
     private static final RegistryKey<World> ARQUIVO = chave("arquivo"), ESPACO = chave("espaco");
-    private static final BlockPos CORACAO_POS = new BlockPos(0, 101, 3);
+    private static final BlockPos CORACAO_POS = new BlockPos(0, 101, 8);
     private static Item machado, coracao;
 
     private static RegistryKey<World> chave(String n) {
@@ -82,21 +82,41 @@ final class Viagem {
         ServerWorld a = p.server.getWorld(ARQUIVO);
         a.getChunk(0, 0);
         if (!a.getBlockState(CORACAO_POS).isOf(Blocks.OCHRE_FROGLIGHT)) arvore(a);
-        p.teleport(a, 0.5, 101, 10.5, 180, -10);
+        p.teleport(a, 0.5, 101, 34.5, 180, -30);
     }
 
     private static void arvore(ServerWorld a) {
-        BlockState folha = Blocks.AZALEA_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
-        for (int x = -14; x <= 14; x++) for (int z = -14; z <= 14; z++) {
-            if (x * x + z * z <= 196) a.setBlockState(new BlockPos(x, 100, z), Blocks.MOSS_BLOCK.getDefaultState());
-            for (int y = -6; y <= 8; y++) if (x * x + y * y * 3 + z * z <= 144)
-                a.setBlockState(new BlockPos(x, 122 + y, z), (x * 7 + y * 3 + z * 5) % 11 == 0
-                        ? Blocks.VERDANT_FROGLIGHT.getDefaultState() : folha);
+        for (int x = -44; x <= 44; x++) for (int z = -44; z <= 44; z++) {
+            double d = Math.sqrt(x * x + z * z);
+            if (d > 44) continue;
+            for (int y = 100; y >= 100 - (int) ((44 - d) / 3); y--)
+                a.setBlockState(new BlockPos(x, y, z), (y == 100 ? Blocks.MOSS_BLOCK : Blocks.DEEPSLATE).getDefaultState(), 18);
         }
-        for (int y = 101; y <= 122; y++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
-            if (x * x + z * z <= (y < 106 ? 5 : 2))
-                a.setBlockState(new BlockPos(x, y, z), Blocks.WARPED_HYPHAE.getDefaultState());
+        BlockState madeira = Blocks.STRIPPED_WARPED_HYPHAE.getDefaultState();
+        BlockState folha = Blocks.AZALEA_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
+        for (int y = 101; y <= 140; y++) // tronco torcido
+            bola(a, Math.sin(y * 0.15) * 1.5, y, Math.cos(y * 0.15) * 1.5 - 1.5, Math.max(2.5, 7 - (y - 101) * 0.2), madeira);
+        for (int g = 0; g < 9; g++) {
+            double ang = g * 2.39996, alt = 122 + g * 2.5;
+            for (int k = 0; k <= 22; k++) { // galho e raiz
+                double f = k / 22.0;
+                bola(a, Math.cos(ang) * k, alt + 12 * Math.sin(f * 1.6), Math.sin(ang) * k, 2.2 - f, madeira);
+                if (g < 6 && g != 3) bola(a, Math.cos(ang + 0.5) * (k + 4), 104 - 4 * f, Math.sin(ang + 0.5) * (k + 4), 2 - f, madeira);
+            }
+            double x = Math.cos(ang) * 23, z = Math.sin(ang) * 23, y = alt + 13;
+            bola(a, x, y, z, 7, folha);
+            bola(a, x, y + 2, z, 2, Blocks.VERDANT_FROGLIGHT.getDefaultState());
+            for (int k = 6; k < 14; k++) a.setBlockState(BlockPos.ofFloored(x + 3, y - k, z), Blocks.END_ROD.getDefaultState(), 18);
+        }
+        bola(a, 0, 147, 0, 10, folha);
         a.setBlockState(CORACAO_POS, Blocks.OCHRE_FROGLIGHT.getDefaultState());
+    }
+
+    private static void bola(ServerWorld a, double cx, double cy, double cz, double r, BlockState s) {
+        BlockPos c = BlockPos.ofFloored(cx, cy, cz);
+        int i = (int) Math.ceil(r);
+        for (BlockPos pos : BlockPos.iterate(c.add(-i, -i, -i), c.add(i, i, i)))
+            if (pos.getSquaredDistance(c) <= r * r) a.setBlockState(pos, s, 18);
     }
 
     private static void voltarDoArquivo(ServerPlayerEntity p) {

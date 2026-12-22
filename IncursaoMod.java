@@ -35,6 +35,7 @@ public class IncursaoMod implements ModInitializer {
                 new Identifier("incursao", "bomba"), BOMBA);
         net.minecraft.registry.Registry.register(net.minecraft.registry.Registries.ITEM,
                 new Identifier("incursao", "nave"), NAVE);
+        Invasor.registrar();
         Viagem.registrar();
         Missao.registrar();
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);

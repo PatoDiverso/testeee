@@ -8,30 +8,8 @@ import org.joml.Vector3f;
 
 /** A outra Terra: gerada por código, sem texturas. */
 final class TerraNoCeu {
-    private static final int LAT = 128, LON = 220;
-    private static final float[] X = new float[(LAT + 1) * (LON + 1)], Y = new float[X.length], Z = new float[X.length],
-            LUZ = new float[X.length], ALFA = new float[X.length];
-    private static final int[] COR = new int[X.length];
-    private static final Vector3f N = new Vector3f();
-    private static final Vector3f[] P = new Vector3f[(LAT + 1) * (LON + 1)];
-    private static final float[] TERRENO = new float[P.length], NUVEM = new float[P.length],
-            FENDA = new float[P.length], CIDADE = new float[P.length];
     private static final Vector3f SOL = new Vector3f(0.85f, -0.15f, 0.5f).normalize();
     private static float suave = 0;
-
-    static {
-        for (int i = 0; i <= LAT; i++) for (int j = 0; j <= LON; j++) {
-            double a = Math.PI * i / LAT, o = 2 * Math.PI * (j % LON) / LON;
-            Vector3f n = new Vector3f((float) (Math.sin(a) * Math.cos(o)), (float) Math.cos(a),
-                    (float) (Math.sin(a) * Math.sin(o)));
-            int k = i * (LON + 1) + j;
-            P[k] = n;
-            TERRENO[k] = fbm(n.x * 2.2f, n.y * 2.2f, n.z * 2.2f);
-            NUVEM[k] = fbm(n.x * 3f + 9, n.y * 7f, n.z * 3f);
-            FENDA[k] = Math.abs(fbm(n.x * 4f - 7, n.y * 4f, n.z * 4f + 3) - 0.5f);
-            CIDADE[k] = hash(i, j, 7);
-        }
-    }
 
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         if (progresso < 0) { suave = 0; return; }
@@ -52,9 +30,9 @@ final class TerraNoCeu {
         BufferBuilder b = tess.getBuffer();
         b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
 
-        atmosfera(b, m, centro, raio, minha || suave < 0.6f ? 0x6FA8DC : 0xD9603B);
-        esfera(b, m, centro, raio, t * 0.0015f, false, t, dano, minha);
-        esfera(b, m, centro, raio * 1.025f, t * 0.0026f, true, t, dano, minha);
+        float giro = t * 0.0006f;
+        cubo(b, m, centro, raio * 0.8f, giro, false, dano, minha);
+        cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
         if (!minha) destrocos(b, m, centro, raio, t);
 
         tess.draw();
@@ -64,73 +42,55 @@ final class TerraNoCeu {
         RenderSystem.enableDepthTest();
     }
 
-    private static void esfera(BufferBuilder b, Matrix4f m, Vector3f c, float r, float giro,
-                               boolean nuvens, float t, float dano, boolean minha) {
-        // cada vértice é calculado uma vez por quadro, sem criar objetos
-        for (int k = 0; k < P.length; k++) {
-            N.set(P[k]).rotateY(giro).rotateZ(0.4f);
-            X[k] = c.x + N.x * r; Y[k] = c.y + N.y * r; Z[k] = c.z + N.z * r;
-            float sol = N.dot(SOL);
-            LUZ[k] = 0.12f + 0.88f * Math.max(0, sol);
-            ALFA[k] = 1;
-            if (nuvens) {
-                COR[k] = 0xE4E4E8;
-                ALFA[k] = Math.max(0, Math.min(1, (NUVEM[k] - 0.5f) * 4)) * 0.7f;
-                continue;
+    private static final int N = 64; // blocos por lado de cada face
+    private static final boolean[] PRONTO = new boolean[6 * N * N];
+    private static final float[] H = new float[6 * N * N], NU = new float[6 * N * N], FE = new float[6 * N * N];
+
+    private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, float giro,
+                             boolean nuvens, float dano, boolean minha) {
+        Vector3f p = new Vector3f(), n = new Vector3f();
+        for (int face = 0; face < 6; face++) {
+            int eixo = face / 2, lado = face % 2 * 2 - 1;
+            n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(0.45f).rotateZ(0.35f);
+            if (p.set(n).mul(r).add(c).dot(n) >= 0) continue; // face escondida
+            float luz = 0.3f + 0.7f * Math.max(0, n.dot(SOL));
+            for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
+                p.setComponent(eixo, lado);
+                p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / N - 1);
+                p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / N - 1);
+                float grao = 0.9f + 0.2f * hash(i, j, face);
+                int k0 = (face * N + i) * N + j;
+                if (!PRONTO[k0]) {
+                    PRONTO[k0] = true;
+                    H[k0] = fbm(p.x * 1.8f + 4, p.y * 1.8f, p.z * 1.8f);
+                    NU[k0] = fbm(p.x * 3 + 9, p.y * 6, p.z * 3);
+                    FE[k0] = Math.abs(fbm(p.x * 3 - 7, p.y * 3, p.z * 3 + 3) - 0.5f);
+                }
+                float h = H[k0];
+                int cor;
+                float alfa = 1, brilho = luz * grao;
+                if (nuvens) {
+                    alfa = NU[k0] > 0.56f ? 0.6f : 0;
+                    if (alfa == 0) continue;
+                    cor = 0xEDEDF2;
+                } else {
+                    cor = h < 0.44f ? 0x1C3F78 : h < 0.48f ? 0x2F6FA8 : h < 0.51f ? 0xD6C58A
+                            : h < 0.60f ? (minha ? 0x5A9A3C : 0x66703F) : h < 0.66f ? (minha ? 0x2F6B2A : 0x5C4632)
+                            : h < 0.72f ? 0x777777 : 0xEEF2F5;
+                    if (FE[k0] < 0.045f * dano) {
+                        cor = 0xFF5A1F;
+                        brilho = grao;
+                    }
+                }
+                for (int k = 0; k < 4; k++) {
+                    p.setComponent(eixo, lado);
+                    p.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / N - 1);
+                    p.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / N - 1);
+                    p.rotateY(giro).rotateX(0.45f).rotateZ(0.35f).mul(r).add(c);
+                    ponto(b, m, p.x, p.y, p.z, cor, Math.min(1, brilho), alfa);
+                }
             }
-            float h = TERRENO[k];
-            int cor = h < 0.47f ? mistura(0x0A1A33, 0x2A5C86, (h - 0.3f) / 0.17f)
-                    : h < 0.50f ? (minha ? 0xC8B57E : 0x8A7A5C)
-                    : h < 0.62f ? mistura(minha ? 0x4E8A3A : 0x56603F, minha ? 0x24501F : 0x4A3A2C, (h - 0.5f) / 0.12f)
-                    : mistura(0x5C4B3C, 0xB0AAA4, (h - 0.62f) / 0.12f);
-            if (Math.abs(P[k].y) > 0.86f - h * 0.08f) cor = 0xD8E0E6;
-            if (sol < 0.05f && h > 0.50f && h < 0.62f && CIDADE[k] > 0.8f + 0.2f * dano) {
-                cor = 0xFFC766;
-                LUZ[k] = 1;
-            }
-            if (FENDA[k] < 0.05f * dano) {
-                cor = mistura(0xFFD060, 0xD9300F, FENDA[k] / (0.05f * dano));
-                LUZ[k] = 0.8f + 0.2f * (float) Math.sin(t * 0.15f);
-            }
-            COR[k] = cor;
         }
-        for (int i = 0; i < LAT; i++) for (int j = 0; j < LON; j++) {
-            int a = i * (LON + 1) + j, d = a + LON + 1;
-            if ((X[a] - c.x) * X[a] + (Y[a] - c.y) * Y[a] + (Z[a] - c.z) * Z[a] >= 0) continue; // lado de trás
-            if (nuvens && ALFA[a] + ALFA[d] + ALFA[d + 1] + ALFA[a + 1] == 0) continue;
-            for (int q = 0; q < 4; q++) {
-                int k = q == 0 ? a : q == 1 ? d : q == 2 ? d + 1 : a + 1;
-                ponto(b, m, X[k], Y[k], Z[k], COR[k], LUZ[k], ALFA[k]);
-            }
-        }
-    }
-
-    private static int mistura(int a, int b, float f) {
-        f = Math.max(0, Math.min(1, f));
-        int r = (int) ((a >> 16 & 255) * (1 - f) + (b >> 16 & 255) * f);
-        int g = (int) ((a >> 8 & 255) * (1 - f) + (b >> 8 & 255) * f);
-        return r << 16 | g << 8 | (int) ((a & 255) * (1 - f) + (b & 255) * f);
-    }
-
-    private static void atmosfera(BufferBuilder b, Matrix4f m, Vector3f c, float r, int cor) {
-        Vector3f frente = new Vector3f(c).normalize();
-        Vector3f u = new Vector3f(1, 0, 0), v = new Vector3f(frente).cross(u).normalize();
-        for (int s = 0; s < 96; s++) {
-            Vector3f a = direcao(u, v, s), d = direcao(u, v, s + 1);
-            anel(b, m, c, a, r * 0.97f, cor, 0.7f);
-            anel(b, m, c, a, r * 1.18f, cor, 0);
-            anel(b, m, c, d, r * 1.18f, cor, 0);
-            anel(b, m, c, d, r * 0.97f, cor, 0.7f);
-        }
-    }
-
-    private static Vector3f direcao(Vector3f u, Vector3f v, int s) {
-        double a = Math.PI * 2 * s / 96;
-        return new Vector3f(u).mul((float) Math.cos(a)).add(new Vector3f(v).mul((float) Math.sin(a)));
-    }
-
-    private static void anel(BufferBuilder b, Matrix4f m, Vector3f c, Vector3f d, float r, int cor, float alfa) {
-        ponto(b, m, c.x + d.x * r, c.y + d.y * r, c.z + d.z * r, cor, 1, alfa);
     }
 
     /** Pedaços de rocha que se soltam depois da metade. */
@@ -178,11 +138,11 @@ final class TerraNoCeu {
 
     private static float fbm(float x, float y, float z) {
         float soma = 0, peso = 0.5f;
-        for (int o = 0; o < 7; o++) {
+        for (int o = 0; o < 4; o++) {
             soma += ruido(x, y, z) * peso;
             x *= 2.03f; y *= 2.03f; z *= 2.03f;
             peso *= 0.5f;
         }
-        return soma / 0.992f;
+        return soma / 0.94f;
     }
 }
