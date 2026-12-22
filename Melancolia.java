@@ -111,6 +111,7 @@ final class Melancolia {
             }
         }
 
+        abalos(mundo, tempo, progresso);
         fimDosTempos(mundo, tempo, total, progresso);
         combate(mundo, tempo, progresso);
         queimar(mundo, tempo);
@@ -132,6 +133,26 @@ final class Melancolia {
             }
             return false;
         });
+    }
+
+    /** Quanto mais perto a outra Terra, maiores e mais frequentes as crateras. */
+    private static void abalos(ServerWorld mundo, int tempo, float progresso) {
+        if (progresso < 0.25f || tempo % (int) (200 - 180 * progresso) != 0 || mudancas.size() > 90000) return;
+        int raio = 1 + (int) (progresso * 4);
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            BlockPos c = Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 40).down();
+            for (BlockPos pos : BlockPos.iterate(c.add(-raio, -raio, -raio), c.add(raio, raio, raio))) {
+                double d = pos.getSquaredDistance(c);
+                BlockState s = mundo.getBlockState(pos);
+                // só terreno natural: construções ficam inteiras
+                if (d > raio * raio || !(s.isIn(BlockTags.DIRT) || s.isIn(BlockTags.LOGS) || s.isIn(BlockTags.LEAVES)
+                        || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))) continue;
+                boolean fundo = pos.getY() < c.getY() - raio / 2;
+                trocar(mundo, pos.toImmutable(), (fundo ? Blocks.MAGMA_BLOCK : Blocks.AIR).getDefaultState());
+            }
+            mundo.createExplosion(null, c.getX(), c.getY() + 1, c.getZ(), 1f + 3 * progresso,
+                    World.ExplosionSourceType.NONE);
+        }
     }
 
     private static void fimDosTempos(ServerWorld mundo, int tempo, int total, float progresso) {

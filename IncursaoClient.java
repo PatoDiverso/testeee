@@ -42,7 +42,10 @@ public class IncursaoClient implements ClientModInitializer {
             if (progresso >= 0) client.getMusicTracker().stop();
         });
         // depois do céu e antes do terreno: montanhas ficam na frente do planeta
-        WorldRenderEvents.AFTER_SETUP.register(ctx -> TerraNoCeu.desenhar(ctx, depois ? -1 : progresso));
+        WorldRenderEvents.AFTER_SETUP.register(ctx -> {
+            boolean la = ctx.world().getRegistryKey() == com.exemplo.incursao.Missao.OUTRA;
+            TerraNoCeu.desenhar(ctx, la ? 0 : depois ? -1 : progresso, la); // lá, você vê a sua Terra
+        });
     }
 
     private static void hud(net.minecraft.client.gui.DrawContext g, float delta) {
