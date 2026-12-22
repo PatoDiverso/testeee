@@ -20,14 +20,17 @@ jobs:
               os.makedirs(os.path.dirname(destino), exist_ok=True)
               shutil.copy(origem, destino)
           J, R = 'src/main/java/', 'src/main/resources/'
-          for f in glob.glob('*.java'):
+          def ordem(f):
+              n = re.search(r'\((\d+)\)', f)
+              return int(n.group(1)) if n else 0
+          for f in sorted(glob.glob('*.java'), key=ordem):
               t = open(f, encoding='utf-8').read()
               pacote = re.search(r'^package ([\w.]+);', t, re.M).group(1)
               nome = re.search(r'^(?:public |final )*class (\w+)', t, re.M).group(1)
               vai(f, J + pacote.replace('.', '/') + '/' + nome + '.java')
-          for f in glob.glob('skin_*.png'): vai(f, R + 'assets/incursao/textures/entity/' + f)
           modelos = {'tnt': 'bomba', 'minecart': 'nave', 'netherite_axe': 'machado', 'nether_star': 'coracao'}
-          for f in glob.glob('*.json'):
+          for f in sorted(glob.glob('skin_*.png'), key=ordem): vai(f, R + 'assets/incursao/textures/entity/' + f)
+          for f in sorted(glob.glob('*.json'), key=ordem):
               d = json.load(open(f, encoding='utf-8'))
               if 'schemaVersion' in d: vai(f, R + 'fabric.mod.json')
               elif 'package' in d: vai(f, R + 'incursao.mixins.json')
@@ -39,6 +42,13 @@ jobs:
               elif 'generator' in d:
                   nomes = ['arquivo', 'espaco'] if d['type'] == 'minecraft:the_end' else ['outra_terra']
                   for n in nomes: vai(f, R + 'data/incursao/dimension/' + n + '.json')
+          # a dimensão da árvore é um bosque de cerejeiras sem fim
+          camadas = [('bedrock', 1), ('deepslate', 91), ('dirt', 8), ('grass_block', 1)]
+          infinita = {'type': 'minecraft:the_end', 'generator': {'type': 'minecraft:flat', 'settings': {
+              'biome': 'minecraft:cherry_grove', 'features': True, 'lakes': False, 'structure_overrides': [],
+              'layers': [{'block': 'minecraft:' + b, 'height': h} for b, h in camadas]}}}
+          os.makedirs(R + 'data/incursao/dimension', exist_ok=True)
+          json.dump(infinita, open(R + 'data/incursao/dimension/arquivo.json', 'w'))
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with:

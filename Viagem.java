@@ -93,10 +93,11 @@ final class Viagem {
         ServerWorld a = p.server.getWorld(ARQUIVO);
         a.getChunk(0, 0);
         if (!a.getBlockState(MARCA).isOf(Blocks.BEDROCK)) arvore(a);
-        p.teleport(a, 0.5, 101, 72.5, 180, -35);
+        p.teleport(a, 0.5, 101, 180.5, 180, -15);
+        p.sendMessage(Text.literal("§7§oA árvore está longe. Siga o caminho."), false);
     }
 
-    private static final BlockPos MARCA = new BlockPos(0, 40, 0); // indica a versão nova da árvore
+    private static final BlockPos MARCA = new BlockPos(0, 41, 0); // indica a versão nova da árvore
 
     private static BlockState b(net.minecraft.block.Block bloco) {
         return bloco.getDefaultState();
@@ -108,10 +109,9 @@ final class Viagem {
 
     private static void arvore(ServerWorld a) {
         java.util.Random r = new java.util.Random(11);
-        // apaga a árvore antiga, se existir
-        if (a.getBlockState(CORACAO_POS).isOf(Blocks.OCHRE_FROGLIGHT))
-            for (BlockPos pos : BlockPos.iterate(-116, 80, -116, 116, 240, 116))
-                if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
+        // abre a clareira onde a árvore vai crescer
+        for (BlockPos pos : BlockPos.iterate(-84, 101, -84, 84, 130, 84))
+            if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
         ilha(a, r);
         raizes(a, r);
         tronco(a);
@@ -136,7 +136,7 @@ final class Viagem {
         escada(a);
         caminho(a);
         altar(a);
-        por(a, 0, 40, 0, b(Blocks.BEDROCK));
+        por(a, 0, 41, 0, b(Blocks.BEDROCK));
     }
 
     private static void ilha(ServerWorld a, java.util.Random r) {
@@ -144,13 +144,7 @@ final class Viagem {
             double ang = Math.atan2(z, x), d = Math.sqrt(x * x + z * z);
             double borda = 74 + 4 * Math.sin(ang * 5) + 2 * Math.sin(ang * 13);
             if (d > borda) continue;
-            int fundo = 2 + (int) (Math.pow(1 - d / borda, 1.4) * 30) + r.nextInt(3);
-            for (int k = 0; k <= fundo; k++) {
-                BlockState s = k == 0 ? b(r.nextInt(5) == 0 ? Blocks.GRASS_BLOCK : Blocks.MOSS_BLOCK)
-                        : k < 3 ? b(Blocks.ROOTED_DIRT)
-                        : b(r.nextInt(40) == 0 ? Blocks.AMETHYST_BLOCK : r.nextInt(3) == 0 ? Blocks.TUFF : Blocks.DEEPSLATE);
-                por(a, x, 100 - k, z, s);
-            }
+            por(a, x, 100, z, b(r.nextInt(5) == 0 ? Blocks.GRASS_BLOCK : Blocks.MOSS_BLOCK));
             if (d > 25 && d < borda - 2 && r.nextInt(14) == 0)
                 por(a, x, 101, z, b(r.nextBoolean() ? Blocks.PINK_PETALS : Blocks.GRASS));
             // espelho d'água em volta do tronco
@@ -312,9 +306,9 @@ final class Viagem {
     }
 
     private static void caminho(ServerWorld a) {
-        for (int z = 14; z <= 73; z++) for (int x = -3; x <= 3; x++) {
+        for (int z = 14; z <= 182; z++) for (int x = -3; x <= 3; x++) {
             por(a, x, 100, z, b(Math.abs(x) == 3 ? Blocks.QUARTZ_BRICKS : Blocks.SMOOTH_QUARTZ));
-            for (int y = 101; y <= 105; y++) por(a, x, y, z, b(Blocks.AIR));
+            for (int y = 101; y <= 112; y++) por(a, x, y, z, b(Blocks.AIR));
             if (Math.abs(x) == 3 && z % 8 == 0 && z > 20) {
                 for (int y = 101; y <= 103; y++) por(a, x, y, z, b(Blocks.QUARTZ_PILLAR));
                 por(a, x, 104, z, b(Blocks.PEARLESCENT_FROGLIGHT));
