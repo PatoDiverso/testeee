@@ -132,8 +132,8 @@ public final class Missao {
 
     /** Um overworld em ruínas: grama morta, árvores peladas, crateras e fogo. */
     private static void inferno(ServerWorld la, ServerPlayerEntity p) {
-        for (int i = 0; i < 1500; i++) {
-            BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-80, 80), 0, la.random.nextBetween(-80, 80));
+        for (int i = 0; i < 300; i++) {
+            BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-48, 48), 0, la.random.nextBetween(-48, 48));
             BlockPos chao = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ar).down();
             if (chao.getSquaredDistance(naveLa) < 64) continue;
             BlockState s = la.getBlockState(chao);
@@ -141,11 +141,16 @@ public final class Missao {
                 la.setBlockState(chao, Blocks.AIR.getDefaultState(), 18);
             else if (s.isOf(Blocks.GRASS_BLOCK)) {
                 la.setBlockState(chao, Blocks.COARSE_DIRT.getDefaultState(), 18);
-                if (la.random.nextInt(60) == 0) la.setBlockState(chao.up(), Blocks.FIRE.getDefaultState());
+                if (la.random.nextInt(200) == 0) la.setBlockState(chao.up(), Blocks.FIRE.getDefaultState());
                 else la.setBlockState(chao.up(), Blocks.AIR.getDefaultState(), 18);
             }
         }
-        if (relogio % 20 == 0) {
+        // fumaça e brasas: parecem um incêndio, sem custar blocos
+        la.spawnParticles(net.minecraft.particle.ParticleTypes.LARGE_SMOKE, p.getX(), p.getY() + 6, p.getZ(), 12, 24, 6, 24, 0.02);
+        la.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA, p.getX(), p.getY(), p.getZ(), 6, 20, 1, 20, 0);
+        if (relogio % 40 == 0) // trovões ao longe
+            p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.WEATHER, 0.7f, 0.5f);
+        if (relogio % 80 == 0) {
             BlockPos c = Incursao.posicaoPerto(la, p.getBlockPos(), 16, 64);
             if (c.getSquaredDistance(naveLa) > 200)
                 la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, World.ExplosionSourceType.TNT);

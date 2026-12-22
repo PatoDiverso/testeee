@@ -94,9 +94,9 @@ final class Melancolia {
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             if (tempo % 5 == 0) {
                 mundo.spawnParticles(ParticleTypes.WHITE_ASH, p.getX(), p.getY() + 4, p.getZ(),
-                        40 + (int) (160 * progresso), 12, 5, 12, 0.01);
+                        30 + (int) (90 * progresso), 12, 5, 12, 0.01);
             }
-            for (int i = 0; i < 20 + (int) (60 * progresso); i++) murchar(mundo, p.getBlockPos());
+            for (int i = 0; i < 8 + (int) (20 * progresso); i++) murchar(mundo, p.getBlockPos());
 
             if (tempo % 400 == 100 && ecos.size() < 6) {
                 BlockPos pos = Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 18);
