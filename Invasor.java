@@ -151,7 +151,12 @@ public class Invasor extends HostileEntity {
     @Override
     public EntityData initialize(ServerWorldAccess mundo, LocalDifficulty dificuldade, SpawnReason motivo,
                                  EntityData dados, NbtCompound nbt) {
-        dataTracker.set(PERSONA, random.nextInt(NOMES.length));
+        // evita dois invasores com o mesmo nome por perto
+        List<Integer> usados = aliados(96).stream().map(Invasor::persona).toList();
+        List<Integer> livres = new java.util.ArrayList<>();
+        for (int i = 0; i < NOMES.length; i++) if (!usados.contains(i)) livres.add(i);
+        dataTracker.set(PERSONA, livres.isEmpty() ? random.nextInt(NOMES.length)
+                : livres.get(random.nextInt(livres.size())));
         boolean arco = persona() == ARQUEIRA || persona() == ARQUEIRA_2;
         equipStack(EquipmentSlot.MAINHAND, new ItemStack(arco ? Items.BOW
                 : random.nextBoolean() ? Items.STONE_SWORD : Items.IRON_AXE));
@@ -178,18 +183,88 @@ public class Invasor extends HostileEntity {
     protected void initGoals() {
         goalSelector.add(0, new SwimGoal(this));
         goalSelector.add(1, new Recuar());
-        goalSelector.add(2, new MeleeAttackGoal(this, 1.15, true));
+        goalSelector.add(2, new ManterDistancia());
+        goalSelector.add(2, new Cercar());
+        goalSelector.add(3, new MeleeAttackGoal(this, 1.15, true) {
+            @Override
+            public boolean canStart() {
+                return !arqueiro() && super.canStart();
+            }
+
+            @Override
+            public boolean shouldContinue() {
+                return !arqueiro() && super.shouldContinue();
+            }
+        });
         goalSelector.add(5, new WanderAroundFarGoal(this, 0.8));
         goalSelector.add(6, new LookAtEntityGoal(this, PlayerEntity.class, 16f));
         goalSelector.add(7, new LookAroundGoal(this));
         targetSelector.add(1, new RevengeGoal(this, Invasor.class).setGroupRevenge());
-        targetSelector.add(2, new ActiveTargetGoal<>(this, PlayerEntity.class, false));
+        targetSelector.add(2, new ActiveTargetGoal<>(this, PlayerEntity.class, true));
     }
 
     @Override
     public boolean canTarget(LivingEntity alvo) {
         if (rendido || (tregua > 0 && alvo.getUuid().equals(amigo))) return false;
         return super.canTarget(alvo);
+    }
+
+    private boolean arqueiro() {
+        return getMainHandStack().isOf(Items.BOW);
+    }
+
+    /** Arqueiro: recua se chegam perto, avança se perde a visão. */
+    private final class ManterDistancia extends Goal {
+        ManterDistancia() {
+            setControls(EnumSet.of(Goal.Control.MOVE, Goal.Control.LOOK));
+        }
+
+        @Override
+        public boolean canStart() {
+            return arqueiro() && getTarget() != null;
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity alvo = getTarget();
+            if (alvo == null) return;
+            getLookControl().lookAt(alvo, 30f, 30f);
+            double d = squaredDistanceTo(alvo);
+            if (d < 64) {
+                if (!getNavigation().isIdle()) return;
+                Vec3d v = FuzzyTargeting.findFrom(Invasor.this, 10, 4, alvo.getPos());
+                if (v != null) getNavigation().startMovingTo(v.x, v.y, v.z, 1.2);
+            } else if (d > 256 || !canSee(alvo)) {
+                getNavigation().startMovingTo(alvo, 1.0);
+            } else {
+                getNavigation().stop();
+            }
+        }
+    }
+
+    /** Parte do grupo ataca pelos lados antes de fechar o cerco. */
+    private final class Cercar extends Goal {
+        Cercar() {
+            setControls(EnumSet.of(Goal.Control.MOVE));
+        }
+
+        @Override
+        public boolean canStart() {
+            LivingEntity alvo = getTarget();
+            if (arqueiro() || fugindo > 0 || alvo == null || getId() % 3 == 0) return false;
+            double d = squaredDistanceTo(alvo);
+            return d > 25 && d < 400 && !aliados(16).isEmpty();
+        }
+
+        @Override
+        public void tick() {
+            LivingEntity alvo = getTarget();
+            if (alvo == null) return;
+            Vec3d lado = getPos().subtract(alvo.getPos()).normalize()
+                    .rotateY(getId() % 3 == 1 ? 1.1f : -1.1f).multiply(3.5);
+            Vec3d ponto = alvo.getPos().add(lado);
+            getNavigation().startMovingTo(ponto.x, ponto.y, ponto.z, 1.25);
+        }
     }
 
     /** Foge quando está ferido. */
@@ -261,7 +336,7 @@ public class Invasor extends HostileEntity {
             Vec3d lado = alvo.getPos().subtract(getPos()).normalize().rotateY(random.nextBoolean() ? 1.57f : -1.57f);
             addVelocity(lado.x * 0.4, 0.15, lado.z * 0.4);
         }
-        if (age % 30 == 0 && getMainHandStack().isOf(Items.BOW) && dist > 36 && dist < 900 && canSee(alvo))
+        if (age % 30 == 0 && getMainHandStack().isOf(Items.BOW) && dist > 9 && dist < 900 && canSee(alvo))
             atirar(mundo, alvo);
         if (age % 200 == 0 && random.nextBoolean()) falar(Falas.LUTA, jogador);
         if (age % 10 == 0 && fugindo == 0) construir(mundo, alvo);
@@ -340,6 +415,9 @@ public class Invasor extends HostileEntity {
         boolean ferido = super.damage(fonte, quanto);
         if (!ferido || !isAlive() || getWorld().isClient) return ferido;
         PlayerEntity p = fonte.getAttacker() instanceof PlayerEntity pl ? pl : null;
+        if (p != null && arqueiro()) {
+            for (Invasor i : aliados(20)) if (!i.arqueiro() && i.canTarget(p)) i.setTarget(p);
+        }
         if (p != null && rendido) {
             rendido = false;
             tregua = 0;
