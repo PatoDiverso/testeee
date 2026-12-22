@@ -20,13 +20,17 @@ jobs:
               os.makedirs(os.path.dirname(destino), exist_ok=True)
               shutil.copy(origem, destino)
           J, R = 'src/main/java/', 'src/main/resources/'
-          for f in glob.glob('*.java'):
+          def ordem(f):
+              n = re.search(r'\((\d+)\)', f)
+              return int(n.group(1)) if n else 0
+          for f in sorted(glob.glob('*.java'), key=ordem):
               t = open(f, encoding='utf-8').read()
               pacote = re.search(r'^package ([\w.]+);', t, re.M).group(1)
               nome = re.search(r'^(?:public |final )*class (\w+)', t, re.M).group(1)
               vai(f, J + pacote.replace('.', '/') + '/' + nome + '.java')
           modelos = {'tnt': 'bomba', 'minecart': 'nave', 'netherite_axe': 'machado', 'nether_star': 'coracao'}
-          for f in glob.glob('*.json'):
+          for f in sorted(glob.glob('skin_*.png'), key=ordem): vai(f, R + 'assets/incursao/textures/entity/' + f)
+          for f in sorted(glob.glob('*.json'), key=ordem):
               d = json.load(open(f, encoding='utf-8'))
               if 'schemaVersion' in d: vai(f, R + 'fabric.mod.json')
               elif 'package' in d: vai(f, R + 'incursao.mixins.json')
