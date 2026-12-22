@@ -112,6 +112,7 @@ final class Melancolia {
         }
 
         abalos(mundo, tempo, progresso);
+        secar(mundo, progresso);
         fimDosTempos(mundo, tempo, total, progresso);
         combate(mundo, tempo, progresso);
         queimar(mundo, tempo);
@@ -143,7 +144,7 @@ final class Melancolia {
         if (tempo % 20 == 0) for (BlockPos f : focos) for (ServerPlayerEntity p : mundo.getPlayers())
             mundo.spawnParticles(p, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, true,
                     f.getX(), f.getY() + 1, f.getZ(), 6, 2, 1, 2, 0.01);
-        if (progresso < 0.15f || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 250000) return;
+        if (progresso < 0.15f || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 700000) return;
         int longe = Math.max(64, mundo.getServer().getPlayerManager().getViewDistance() * 16);
         for (ServerPlayerEntity p : mundo.getPlayers()) for (int n = 0; n < 4; n++) {
             BlockPos c = Incursao.posicaoPerto(mundo, p.getBlockPos(), n == 0 ? 10 : 40, n == 0 ? 40 : longe).down();
@@ -159,6 +160,27 @@ final class Melancolia {
             focos.add(c.down(raio / 2));
             if (focos.size() > 30) focos.remove(0);
         }
+    }
+
+    /** Grama vira terra e as folhas caem em toda a área carregada. */
+    private static void secar(ServerWorld mundo, float progresso) {
+        if (progresso < 0.15f) return;
+        int longe = mundo.getServer().getPlayerManager().getViewDistance() * 16;
+        for (ServerPlayerEntity p : mundo.getPlayers())
+            for (int i = 0; i < 200 + (int) (800 * progresso) && mudancas.size() < 600000; i++) {
+                BlockPos coluna = p.getBlockPos().add(mundo.random.nextBetween(-longe, longe), 0,
+                        mundo.random.nextBetween(-longe, longe));
+                if (!mundo.isChunkLoaded(coluna)) continue;
+                BlockPos pos = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING, coluna).down();
+                for (int y = 0; y < 30; y++, pos = pos.down()) {
+                    BlockState s = mundo.getBlockState(pos);
+                    if (s.isIn(BlockTags.LEAVES)) trocar(mundo, pos, Blocks.AIR.getDefaultState());
+                    else if (s.isOf(Blocks.GRASS_BLOCK)) {
+                        trocar(mundo, pos, Blocks.DIRT.getDefaultState());
+                        break;
+                    } else if (!s.isAir() && !s.isIn(BlockTags.LOGS)) break;
+                }
+            }
     }
 
     private static void fimDosTempos(ServerWorld mundo, int tempo, int total, float progresso) {
