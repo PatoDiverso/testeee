@@ -92,7 +92,7 @@ final class Viagem {
     private static void irAoArquivo(ServerPlayerEntity p) {
         ServerWorld a = p.server.getWorld(ARQUIVO);
         a.getChunk(0, 0);
-        if (!a.getBlockState(MARCA).isOf(Blocks.LODESTONE)) arvore(a);
+        if (!a.getBlockState(MARCA).isOf(Blocks.BEDROCK)) arvore(a);
         p.teleport(a, 0.5, 101, 72.5, 180, -35);
     }
 
@@ -110,7 +110,7 @@ final class Viagem {
         java.util.Random r = new java.util.Random(11);
         // apaga a árvore antiga, se existir
         if (a.getBlockState(CORACAO_POS).isOf(Blocks.OCHRE_FROGLIGHT))
-            for (BlockPos pos : BlockPos.iterate(-84, 80, -84, 84, 240, 84))
+            for (BlockPos pos : BlockPos.iterate(-116, 80, -116, 116, 240, 116))
                 if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
         ilha(a, r);
         raizes(a, r);
@@ -125,9 +125,18 @@ final class Viagem {
         galho(a, r, new net.minecraft.util.math.Vec3d(0, 168, 0), 0, 1.5, 22, 3.5, 2, pontas);
         for (BlockPos p : pontas) copa(a, r, p, 6 + r.nextInt(4));
         mundos(a, r, pontas);
+        for (BlockPos p : pontas) lanterna(a, r, p);
+        anel(a, 126, 32, 0.22);
+        anel(a, 148, 44, -0.18);
+        for (int i = 0; i < 7; i++) {
+            double ang = i * 0.8976 + 0.45;
+            ilhota(a, r, BlockPos.ofFloored(Math.cos(ang) * 98, 104 + r.nextInt(50), Math.sin(ang) * 98), 7 + r.nextInt(5));
+        }
+        mirante(a);
+        escada(a);
         caminho(a);
         altar(a);
-        por(a, 0, 40, 0, b(Blocks.LODESTONE));
+        por(a, 0, 40, 0, b(Blocks.BEDROCK));
     }
 
     private static void ilha(ServerWorld a, java.util.Random r) {
@@ -228,6 +237,76 @@ final class Viagem {
                 if (x * x + y * y + z * z > raio * raio + 1) continue;
                 double manchas = Math.sin(x * 0.9 + i) + Math.sin(y * 1.1) + Math.sin(z * 0.8 + x * 0.4);
                 por(a, c.getX() + x, c.getY() + y, c.getZ() + z, b(manchas > 0.6 ? t[1] : t[0]));
+            }
+        }
+    }
+
+    private static void soAr(ServerWorld a, double x, double y, double z, BlockState s) {
+        BlockPos pos = BlockPos.ofFloored(x, y, z);
+        if (a.getBlockState(pos).isAir()) a.setBlockState(pos, s, 18);
+    }
+
+    private static void lanterna(ServerWorld a, java.util.Random r, BlockPos p) {
+        for (int k = 0; k < 4; k++) {
+            int x = p.getX() + r.nextInt(9) - 4, z = p.getZ() + r.nextInt(9) - 4, fio = 4 + r.nextInt(6);
+            for (int y = 0; y < fio; y++) soAr(a, x, p.getY() - 2 - y, z, b(Blocks.CHAIN));
+            soAr(a, x, p.getY() - 2 - fio, z, b(Blocks.PEARLESCENT_FROGLIGHT));
+        }
+    }
+
+    /** Anéis de cristal inclinados, girando em volta do tronco. */
+    private static void anel(ServerWorld a, int altura, int raio, double inclina) {
+        for (int k = 0; k < 720; k++) {
+            double g = k * Math.PI / 360, x = Math.cos(g) * raio, z = Math.sin(g) * raio;
+            soAr(a, x, altura + x * inclina, z, b(k % 30 < 3 ? Blocks.OCHRE_FROGLIGHT : Blocks.PURPLE_STAINED_GLASS));
+        }
+    }
+
+    private static void ilhota(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
+        for (int x = -raio; x <= raio; x++) for (int z = -raio; z <= raio; z++) {
+            double d = Math.sqrt(x * x + z * z) / raio;
+            if (d > 1) continue;
+            int fundo = 1 + (int) ((1 - d) * raio) + r.nextInt(3);
+            for (int k = 0; k <= fundo; k++)
+                por(a, c.getX() + x, c.getY() - k, c.getZ() + z, b(k == 0 ? Blocks.MOSS_BLOCK
+                        : r.nextInt(12) == 0 ? Blocks.AMETHYST_BLOCK : Blocks.DEEPSLATE));
+        }
+        for (int y = 1; y <= 7; y++) por(a, c.getX(), c.getY() + y, c.getZ(), b(Blocks.STRIPPED_BIRCH_WOOD));
+        copa(a, r, c.up(8), 5);
+    }
+
+    /** Plataforma no alto da árvore, para ver todos os universos. */
+    private static void mirante(ServerWorld a) {
+        for (int x = -11; x <= 11; x++) for (int z = -11; z <= 11; z++) {
+            double d = Math.sqrt(x * x + z * z);
+            if (d > 11) continue;
+            for (int y = 171; y <= 175; y++) por(a, x, y, z, b(Blocks.AIR));
+            por(a, x, 170, z, b(d > 9.5 ? Blocks.QUARTZ_BRICKS : Blocks.SMOOTH_QUARTZ));
+        }
+        for (int y = 171; y <= 176; y++) por(a, 0, y, 0, b(Blocks.AMETHYST_BLOCK));
+        por(a, 0, 177, 0, b(Blocks.PEARLESCENT_FROGLIGHT));
+    }
+
+    /** Escada em espiral de meio em meio bloco, dá para subir sem pular. */
+    private static void escada(ServerWorld a) {
+        int passos = 139; // do chão (101) até o mirante (170)
+        for (int i = 0; i <= passos; i++) {
+            double altura = 101 + i * 0.5, f = (altura - 101) / 69.0;
+            double dentro = 4.5 + 6.5 * Math.pow(Math.max(0, 1 - f), 3) + 1.4;
+            int y = (int) altura;
+            BlockState s = Blocks.SMOOTH_QUARTZ_SLAB.getDefaultState().with(net.minecraft.block.SlabBlock.TYPE,
+                    i % 2 == 0 ? net.minecraft.block.enums.SlabType.BOTTOM : net.minecraft.block.enums.SlabType.DOUBLE);
+            for (int j = 0; j < 3; j++) {
+                double g = Math.PI + (i + j / 3.0) * 0.11;
+                for (double raio = dentro; raio <= dentro + 3; raio += 0.5) {
+                    double x = Math.cos(g) * raio, z = Math.sin(g) * raio;
+                    por(a, x, y, z, s);
+                    for (int k = 1; k <= 3; k++) por(a, x, y + k, z, b(Blocks.AIR));
+                }
+            }
+            if (i % 12 == 0) {
+                double g = Math.PI + i * 0.11;
+                por(a, Math.cos(g) * (dentro + 3.5), y + 1, Math.sin(g) * (dentro + 3.5), b(Blocks.OCHRE_FROGLIGHT));
             }
         }
     }
