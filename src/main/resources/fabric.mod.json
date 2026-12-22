@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "incursao",
+  "version": "1.0.0",
+  "name": "Incursão",
+  "description": "Outra Terra surge no céu e entra em rota de colisão com o seu mundo.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.exemplo.incursao.IncursaoMod"],
+    "client": ["com.exemplo.incursao.client.IncursaoClient"]
+  },
+  "mixins": ["incursao.mixins.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "1.20.1", "fabric-api": "*", "java": ">=17" }
+}
