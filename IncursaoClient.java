@@ -16,6 +16,9 @@ public class IncursaoClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        WorldRenderEvents.AFTER_SETUP.register(ctx -> {
+            if (ctx.world().getRegistryKey().getValue().toString().equals("incursao:arquivo")) ceuVerde(ctx);
+        });
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
                 com.exemplo.incursao.Invasor.TIPO, InvasorRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
@@ -49,6 +52,31 @@ public class IncursaoClient implements ClientModInitializer {
             boolean la = ctx.world().getRegistryKey() == com.exemplo.incursao.Missao.OUTRA;
             TerraNoCeu.desenhar(ctx, la ? 0 : depois ? -1 : progresso, la); // lá, você vê a sua Terra
         });
+    }
+
+    /** Céu verde em degradê ao redor da câmera. */
+    private static void ceuVerde(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+        var m = ctx.matrixStack().peek().getPositionMatrix();
+        com.mojang.blaze3d.systems.RenderSystem.setShader(net.minecraft.client.render.GameRenderer::getPositionColorProgram);
+        com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+        com.mojang.blaze3d.systems.RenderSystem.depthMask(false);
+        com.mojang.blaze3d.systems.RenderSystem.disableCull();
+        var tess = net.minecraft.client.render.Tessellator.getInstance();
+        var b = tess.getBuffer();
+        b.begin(net.minecraft.client.render.VertexFormat.DrawMode.QUADS, net.minecraft.client.render.VertexFormats.POSITION_COLOR);
+        for (int i = 0; i < 24; i++) {
+            double a1 = i * Math.PI / 12, a2 = (i + 1) * Math.PI / 12;
+            for (int lado = -1; lado <= 1; lado += 2) {
+                b.vertex(m, (float) Math.cos(a1) * 100, 0, (float) Math.sin(a1) * 100).color(20, 97, 71, 255).next();
+                b.vertex(m, (float) Math.cos(a2) * 100, 0, (float) Math.sin(a2) * 100).color(20, 97, 71, 255).next();
+                b.vertex(m, 0, lado * 100, 0).color(2, 12, 20, 255).next();
+                b.vertex(m, 0, lado * 100, 0).color(2, 12, 20, 255).next();
+            }
+        }
+        tess.draw();
+        com.mojang.blaze3d.systems.RenderSystem.enableCull();
+        com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
+        com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
     }
 
     private static void hud(net.minecraft.client.gui.DrawContext g, float delta) {

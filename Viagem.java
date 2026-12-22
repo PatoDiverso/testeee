@@ -27,7 +27,7 @@ import java.util.HashMap;
 final class Viagem {
     static final String NO_ESPACO = "incursao_preso_espaco", NA_OUTRA = "incursao_preso_outra";
     private static final RegistryKey<World> ARQUIVO = chave("arquivo"), ESPACO = chave("espaco");
-    private static final BlockPos CORACAO_POS = new BlockPos(0, 101, 8);
+    private static final BlockPos CORACAO_POS = new BlockPos(0, 101, 14);
     private static Item machado, coracao;
 
     private static RegistryKey<World> chave(String n) {
@@ -82,34 +82,63 @@ final class Viagem {
         ServerWorld a = p.server.getWorld(ARQUIVO);
         a.getChunk(0, 0);
         if (!a.getBlockState(CORACAO_POS).isOf(Blocks.OCHRE_FROGLIGHT)) arvore(a);
-        p.teleport(a, 0.5, 101, 34.5, 180, -30);
+        p.teleport(a, 0.5, 101, 72.5, 180, -35);
     }
 
     private static void arvore(ServerWorld a) {
-        for (int x = -44; x <= 44; x++) for (int z = -44; z <= 44; z++) {
+        java.util.Random r = new java.util.Random(7);
+        for (int x = -80; x <= 80; x++) for (int z = -80; z <= 80; z++) {
             double d = Math.sqrt(x * x + z * z);
-            if (d > 44) continue;
-            for (int y = 100; y >= 100 - (int) ((44 - d) / 3); y--)
+            if (d > 80) continue;
+            for (int y = 100; y >= 100 - (int) ((80 - d) / 9); y--)
                 a.setBlockState(new BlockPos(x, y, z), (y == 100 ? Blocks.MOSS_BLOCK : Blocks.DEEPSLATE).getDefaultState(), 18);
         }
-        BlockState madeira = Blocks.STRIPPED_WARPED_HYPHAE.getDefaultState();
-        BlockState folha = Blocks.AZALEA_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
-        for (int y = 101; y <= 140; y++) // tronco torcido
-            bola(a, Math.sin(y * 0.15) * 1.5, y, Math.cos(y * 0.15) * 1.5 - 1.5, Math.max(2.5, 7 - (y - 101) * 0.2), madeira);
-        for (int g = 0; g < 9; g++) {
-            double ang = g * 2.39996, alt = 122 + g * 2.5;
-            for (int k = 0; k <= 22; k++) { // galho e raiz
-                double f = k / 22.0;
-                bola(a, Math.cos(ang) * k, alt + 12 * Math.sin(f * 1.6), Math.sin(ang) * k, 2.2 - f, madeira);
-                if (g < 6 && g != 3) bola(a, Math.cos(ang + 0.5) * (k + 4), 104 - 4 * f, Math.sin(ang + 0.5) * (k + 4), 2 - f, madeira);
+        BlockState luz = Blocks.VERDANT_FROGLIGHT.getDefaultState();
+        BlockState casca = Blocks.STRIPPED_WARPED_HYPHAE.getDefaultState();
+        BlockState escuro = Blocks.DARK_OAK_WOOD.getDefaultState();
+        // três troncos entrelaçados em volta de um núcleo de luz
+        for (int y = 101; y <= 168; y++) {
+            double f = (y - 101) / 67.0, abre = 3 + 9 * Math.pow(2 * f - 1, 2);
+            bola(a, 0, y, 0, 2.5, luz);
+            for (int t = 0; t < 3; t++) {
+                double ang = t * 2.094 + y * 0.07;
+                bola(a, Math.cos(ang) * abre, y, Math.sin(ang) * abre, 3.6 - f, t == 0 && y % 7 < 3 ? luz : casca);
             }
-            double x = Math.cos(ang) * 23, z = Math.sin(ang) * 23, y = alt + 13;
-            bola(a, x, y, z, 7, folha);
-            bola(a, x, y + 2, z, 2, Blocks.VERDANT_FROGLIGHT.getDefaultState());
-            for (int k = 6; k < 14; k++) a.setBlockState(BlockPos.ofFloored(x + 3, y - k, z), Blocks.END_ROD.getDefaultState(), 18);
         }
-        bola(a, 0, 147, 0, 10, folha);
+        // raízes retorcidas e escuras
+        for (int i = 0; i < 16; i++) {
+            double ang = i * 0.3927 + r.nextDouble() * 0.3;
+            int tam = 32 + r.nextInt(30);
+            for (int k = 6; k < tam; k++) {
+                double curva = ang + 0.35 * Math.sin(k * 0.17 + i), f = k / (double) tam;
+                bola(a, Math.cos(curva) * k, 101 + 12 * Math.max(0, 0.4 - f) + 2 * Math.abs(Math.sin(k * 0.25 + i)),
+                        Math.sin(curva) * k, 3 * (1 - f) + 0.6, escuro);
+            }
+        }
+        // galhos longos, cada um com uma massa de copa
+        for (int i = 0; i < 30; i++) {
+            double ang = i * 2.39996, dist = 10 + 48 * Math.sqrt((i + 0.5) / 30), topo = 214 - dist * 0.7 + r.nextInt(10);
+            for (int k = 0; k <= 40; k++) {
+                double f = k / 40.0;
+                bola(a, Math.cos(ang) * dist * f, 160 + (topo - 160) * Math.sqrt(f), Math.sin(ang) * dist * f,
+                        2.6 - 2 * f, escuro);
+            }
+            copa(a, r, Math.cos(ang) * dist, topo, Math.sin(ang) * dist, 9 + r.nextInt(5));
+        }
+        copa(a, r, 0, 216, 0, 18);
+        for (BlockPos pos : BlockPos.iterate(-2, 101, 9, 2, 104, 24)) a.setBlockState(pos, Blocks.AIR.getDefaultState(), 18);
         a.setBlockState(CORACAO_POS, Blocks.OCHRE_FROGLIGHT.getDefaultState());
+    }
+
+    private static void copa(ServerWorld a, java.util.Random r, double cx, double cy, double cz, int raio) {
+        BlockPos c = BlockPos.ofFloored(cx, cy, cz);
+        for (BlockPos pos : BlockPos.iterate(c.add(-raio, -raio / 2, -raio), c.add(raio, raio / 2, raio))) {
+            int x = pos.getX() - c.getX(), y = (pos.getY() - c.getY()) * 2, z = pos.getZ() - c.getZ();
+            if (x * x + y * y + z * z > raio * raio || r.nextInt(100) > 34) continue;
+            int n = r.nextInt(100);
+            a.setBlockState(pos, (n < 55 ? Blocks.LIGHT_BLUE_STAINED_GLASS : n < 85 ? Blocks.CYAN_STAINED_GLASS
+                    : n < 94 ? Blocks.SEA_LANTERN : Blocks.PEARLESCENT_FROGLIGHT).getDefaultState(), 18);
+        }
     }
 
     private static void bola(ServerWorld a, double cx, double cy, double cz, double r, BlockState s) {
