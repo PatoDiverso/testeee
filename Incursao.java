@@ -65,7 +65,7 @@ public final class Incursao {
         if (!ativa) {
             // em média uma vez por hora de jogo, se a regra estiver ligada
             if (mundo.getGameRules().getBoolean(IncursaoMod.ALEATORIA) && random.nextInt(72000) == 0) {
-                iniciar(server, 600);
+                iniciar(server, 1800);
             }
             return;
         }

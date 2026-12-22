@@ -12,7 +12,6 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -32,7 +31,6 @@ import java.util.*;
 public final class Missao {
     public static final RegistryKey<World> OUTRA =
             RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "outra_terra"));
-    private static final String NOME = "§c§lBomba";
     private static BlockPos naveAqui, naveLa, minhaBomba;
     private static boolean aberta, plantada;
     private static int relogio;
@@ -46,8 +44,7 @@ public final class Missao {
         construir(aqui, naveAqui, antesAqui);
         aberta = true;
         plantada = false;
-        for (ServerPlayerEntity p : aqui.getPlayers()) darBomba(p);
-        Incursao.avisar(server, "§eLeve a bomba até a outra Terra. Nave em X " + naveAqui.getX()
+        Incursao.avisar(server, "§eCrie uma bomba e leve até a outra Terra. Nave em X " + naveAqui.getX()
                 + " Y " + naveAqui.getY() + " Z " + naveAqui.getZ() + " (clique no console).");
     }
 
@@ -55,7 +52,7 @@ public final class Missao {
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (world.isClient || !(player instanceof ServerPlayerEntity p)) return ActionResult.PASS;
             ItemStack item = p.getStackInHand(hand);
-            boolean bomba = item.isOf(Items.TNT) && item.getName().getString().equals(NOME);
+            boolean bomba = item.isOf(IncursaoMod.BOMBA);
             BlockPos pos = hit.getBlockPos();
             boolean la = world.getRegistryKey() == OUTRA;
 
@@ -113,7 +110,6 @@ public final class Missao {
                 naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, naveAqui);
                 construir(la, naveLa, antesLa);
             }
-            if (!plantada) darBomba(p);
             p.teleport(la, naveLa.getX() + 1.5, naveLa.getY(), naveLa.getZ() + 0.5, p.getYaw(), 0);
             guardar(la, p);
         }
@@ -156,12 +152,6 @@ public final class Missao {
                 guardas.add(mob.getUuid());
             }
         }
-    }
-
-    private static void darBomba(ServerPlayerEntity p) {
-        ItemStack bomba = new ItemStack(Items.TNT);
-        bomba.setCustomName(Text.literal(NOME));
-        if (!p.getInventory().contains(bomba)) p.giveItemStack(bomba);
     }
 
     private static void voltar(MinecraftServer server, ServerPlayerEntity p) {

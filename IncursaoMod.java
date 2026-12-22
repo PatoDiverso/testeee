@@ -23,8 +23,13 @@ public class IncursaoMod implements ModInitializer {
     public static final GameRules.Key<GameRules.BooleanRule> ALEATORIA = GameRuleRegistry.register(
             "incursaoAleatoria", GameRules.Category.MISC, GameRuleFactory.createBooleanRule(false));
 
+    public static final net.minecraft.item.Item BOMBA =
+            new net.minecraft.item.Item(new net.minecraft.item.Item.Settings().maxCount(1));
+
     @Override
     public void onInitialize() {
+        net.minecraft.registry.Registry.register(net.minecraft.registry.Registries.ITEM,
+                new Identifier("incursao", "bomba"), BOMBA);
         Missao.registrar();
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(Incursao::encerrar);
@@ -32,7 +37,7 @@ public class IncursaoMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> dispatcher.register(
             literal("incursao").requires(s -> s.hasPermissionLevel(2))
                 .then(literal("iniciar")
-                    .executes(c -> iniciar(c.getSource(), 600))
+                    .executes(c -> iniciar(c.getSource(), 1800))
                     .then(argument("segundos", IntegerArgumentType.integer(30, 3600))
                         .executes(c -> iniciar(c.getSource(), IntegerArgumentType.getInteger(c, "segundos")))))
                 .then(literal("parar").executes(c -> {
