@@ -54,6 +54,15 @@ jobs:
           os.makedirs(R + 'assets/incursao', exist_ok=True)
           faixas = {n: {'sounds': [{'name': 'incursao:' + n, 'stream': True}]} for n in ['calma', 'tensao']}
           json.dump(faixas, open(R + 'assets/incursao/sounds.json', 'w'))
+          # céu próprio da árvore: violeta quase preto
+          ceu = {'has_precipitation': False, 'temperature': 0.5, 'downfall': 0.5,
+                 'effects': {'sky_color': 1313850, 'fog_color': 6963376, 'water_color': 8034559,
+                             'water_fog_color': 1968704, 'grass_color': 4873820, 'foliage_color': 4873820},
+                 'spawners': {}, 'spawn_costs': {}, 'carvers': {}, 'features': []}
+          os.makedirs(R + 'data/incursao/worldgen/biome', exist_ok=True)
+          json.dump(ceu, open(R + 'data/incursao/worldgen/biome/firmamento.json', 'w'))
+          infinita['generator']['settings'].update(biome='incursao:firmamento', features=False)
+          json.dump(infinita, open(R + 'data/incursao/dimension/arquivo.json', 'w'))
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with:

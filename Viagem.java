@@ -97,7 +97,7 @@ final class Viagem {
         p.sendMessage(Text.literal("§7§oA árvore está longe. Siga o caminho."), false);
     }
 
-    private static final BlockPos MARCA = new BlockPos(0, 42, 0); // indica a versão nova da árvore
+    private static final BlockPos MARCA = new BlockPos(0, 43, 0); // indica a versão nova da árvore
 
     private static BlockState b(net.minecraft.block.Block bloco) {
         return bloco.getDefaultState();
@@ -108,154 +108,114 @@ final class Viagem {
     }
 
     private static void arvore(ServerWorld a) {
-        java.util.Random r = new java.util.Random(11);
-        // abre a clareira onde a árvore vai crescer
-        boolean antiga = a.getBlockState(new BlockPos(0, 41, 0)).isOf(Blocks.BEDROCK);
-        int lado = antiga ? 116 : 84, teto = antiga ? 240 : 130;
-        for (BlockPos pos : BlockPos.iterate(-lado, 101, -lado, lado, teto, lado))
+        java.util.Random r = new java.util.Random(23);
+        for (BlockPos pos : BlockPos.iterate(-116, 101, -116, 116, 240, 116))
             if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
-        ilha(a, r);
+        solo(a, r);
         raizes(a, r);
         tronco(a);
+        copaGigante(a, r);
         universos(a, r);
-        anel(a, 126, 32, 0.22);
-        anel(a, 148, 44, -0.18);
-        for (int i = 0; i < 7; i++) {
-            double ang = i * 0.8976 + 0.45;
-            ilhota(a, r, BlockPos.ofFloored(Math.cos(ang) * 98, 104 + r.nextInt(50), Math.sin(ang) * 98), 7 + r.nextInt(5));
-        }
-        mirante(a);
-        escada(a);
         caminho(a);
         altar(a);
-        por(a, 0, 42, 0, b(Blocks.BEDROCK));
+        por(a, 0, 43, 0, b(Blocks.BEDROCK));
     }
 
-    private static void ilha(ServerWorld a, java.util.Random r) {
-        for (int x = -80; x <= 80; x++) for (int z = -80; z <= 80; z++) {
-            double ang = Math.atan2(z, x), d = Math.sqrt(x * x + z * z);
-            double borda = 74 + 4 * Math.sin(ang * 5) + 2 * Math.sin(ang * 13);
-            if (d > borda) continue;
-            por(a, x, 100, z, b(r.nextInt(5) == 0 ? Blocks.GRASS_BLOCK : Blocks.MOSS_BLOCK));
-            if (d > 25 && d < borda - 2 && r.nextInt(14) == 0)
-                por(a, x, 101, z, b(r.nextBoolean() ? Blocks.PINK_PETALS : Blocks.GRASS));
-            // espelho d'água em volta do tronco
-            if (d > 17 && d < 24) por(a, x, 100, z, b(Blocks.WATER));
+    private static void solo(ServerWorld a, java.util.Random r) {
+        for (int x = -60; x <= 60; x++) for (int z = -60; z <= 60; z++) {
+            double d = Math.sqrt(x * x + z * z);
+            if (d > 60) continue;
+            por(a, x, 100, z, b(d > 19 && d < 30 ? Blocks.WATER
+                    : r.nextInt(30) == 0 ? Blocks.OCHRE_FROGLIGHT : Blocks.MOSS_BLOCK));
         }
     }
 
+    /** Cinco troncos trançados que se abrem no alto. */
     private static void tronco(ServerWorld a) {
-        for (int y = 101; y <= 170; y++) {
-            double f = (y - 101) / 69.0;
-            double base = 4.5 + 6.5 * Math.pow(1 - f, 3);
-            for (int x = -14; x <= 14; x++) for (int z = -14; z <= 14; z++) {
-                double d = Math.sqrt(x * x + z * z), sulco = Math.sin(Math.atan2(z, x) * 6 + y * 0.14);
-                double raio = base + 1.4 * sulco;
-                if (d > raio || d < raio - 2.5) continue;
-                BlockState s = sulco < -0.93 ? b(Blocks.OCHRE_FROGLIGHT)
-                        : sulco < -0.6 ? b(Blocks.STRIPPED_CHERRY_WOOD)
-                        : sulco > 0.6 ? b(Blocks.CALCITE) : b(Blocks.STRIPPED_BIRCH_WOOD);
-                por(a, x, y, z, s);
+        for (int y = 101; y <= 182; y++) {
+            double f = (y - 101) / 81.0;
+            double afasta = 3 + 8 * Math.pow(1 - f, 3) + 12 * f * f * f, grosso = 5.2 - 2.4 * f;
+            for (int i = 0; i < 5; i++) {
+                double g = i * 1.2566 + f * 4.2;
+                double x = Math.cos(g) * afasta, z = Math.sin(g) * afasta;
+                bola(a, x, y, z, grosso, b(y % 11 < 2 ? Blocks.STRIPPED_CHERRY_WOOD : Blocks.STRIPPED_BIRCH_WOOD));
+                // veio de luz no lado de fora de cada tronco
+                por(a, x + Math.cos(g) * grosso, y, z + Math.sin(g) * grosso, b(Blocks.OCHRE_FROGLIGHT));
             }
+            bola(a, 0, y, 0, 2.5, b(Blocks.SHROOMLIGHT));
         }
     }
 
     private static void raizes(ServerWorld a, java.util.Random r) {
-        for (int i = 0; i < 11; i++) {
-            double ang = i * 0.5712 + 0.2;
-            if (Math.abs(ang - 1.5708) < 0.45) continue; // deixa a entrada livre
-            int tam = 34 + r.nextInt(26);
-            for (int k = 7; k < tam; k++) {
-                double f = k / (double) tam, c = ang + 0.3 * Math.sin(k * 0.13 + i);
-                double y = 101 + 9 * Math.max(0, 0.35 - f) + 4 * Math.max(0, Math.sin(f * 9.4)) * (1 - f);
-                bola(a, Math.cos(c) * k, y, Math.sin(c) * k, 3.4 * (1 - f) + 0.8,
-                        b(k % 9 == 0 ? Blocks.CALCITE : Blocks.STRIPPED_BIRCH_WOOD));
+        for (int i = 0; i < 26; i++) {
+            double ang = i * 0.2417 + r.nextDouble() * 0.2, fase = r.nextDouble() * 6;
+            int tam = 28 + r.nextInt(34);
+            for (int k = 8; k < tam; k++) {
+                double f = k / (double) tam, c = ang + 0.35 * Math.sin(k * 0.16 + fase);
+                double y = 101 + 14 * Math.pow(Math.max(0, 0.45 - f), 1.3) * 2.2 + 3 * Math.abs(Math.sin(k * 0.22 + fase)) * (1 - f);
+                bola(a, Math.cos(c) * k, y, Math.sin(c) * k, 2.8 * (1 - f) + 0.6,
+                        b(i % 3 == 0 ? Blocks.STRIPPED_BIRCH_WOOD : Blocks.DARK_OAK_WOOD));
             }
         }
     }
 
-    /** 18 ramos, um por universo: 5 vivos e brilhantes, o resto apagado. */
-    private static void universos(ServerWorld a, java.util.Random r) {
-        net.minecraft.block.Block[] vivos = {Blocks.SEA_LANTERN, Blocks.SHROOMLIGHT, Blocks.OCHRE_FROGLIGHT,
-                Blocks.PEARLESCENT_FROGLIGHT, Blocks.VERDANT_FROGLIGHT};
-        int aceso = 0;
-        for (int i = 0; i < 18; i++) {
-            boolean vivo = i == 1 || i == 5 || i == 8 || i == 12 || i == 15;
-            net.minecraft.block.Block luz = vivo ? vivos[aceso++] : null;
-            double ang = i * Math.PI / 9;
-            net.minecraft.util.math.Vec3d base = new net.minecraft.util.math.Vec3d(
-                    Math.cos(ang) * 4, 122 + (i * 7) % 46, Math.sin(ang) * 4);
-            net.minecraft.util.math.Vec3d meio = ramo(a, base, ang, 0.6, vivo ? 34 : 24 + r.nextInt(8),
-                    vivo ? 3.4 : 2.4, luz);
-            for (int k = -1; k <= 1; k += 2) {
-                net.minecraft.util.math.Vec3d fim = ramo(a, meio, ang + k * 0.5, 0.2 + r.nextDouble() * 0.6,
-                        vivo ? 22 : 14, 1.6, luz);
-                BlockPos ponta = BlockPos.ofFloored(fim.x, fim.y, fim.z);
-                if (vivo) copa(a, r, ponta, 7);
-                if (k == 1) universo(a, ponta, vivo ? 6 : 3, luz);
+    /** Copa única e cheia, formada por dezenas de tufos. */
+    private static void copaGigante(ServerWorld a, java.util.Random r) {
+        for (int i = 0; i < 110; i++) {
+            // pontos espalhados de modo uniforme numa cúpula
+            double h = 1 - (i + 0.5) / 110 * 1.15, anel = Math.sqrt(Math.max(0, 1 - h * h)), g = i * 2.39996;
+            double x = Math.cos(g) * anel * 52, z = Math.sin(g) * anel * 52, y = 185 + h * 32;
+            // galho do topo do tronco até o tufo
+            for (int k = 0; k <= 50; k++) {
+                double f = k / 50.0;
+                if (i % 3 == 0) bola(a, x * f, 170 + (y - 170) * Math.sqrt(f), z * f, 2.2 - 1.7 * f, b(Blocks.STRIPPED_BIRCH_WOOD));
             }
+            tufo(a, r, BlockPos.ofFloored(x, y, z), 8 + r.nextInt(4));
         }
+        for (int i = 0; i < 14; i++) // miolo, para não ficar oco
+            tufo(a, r, BlockPos.ofFloored(r.nextInt(60) - 30, 184 + r.nextInt(24), r.nextInt(60) - 30), 10);
     }
 
-    private static net.minecraft.util.math.Vec3d ramo(ServerWorld a, net.minecraft.util.math.Vec3d p, double ang,
-                                                     double subida, int tam, double grossura,
-                                                     net.minecraft.block.Block luz) {
-        for (int k = 0; k < tam; k++) {
-            double curva = ang + 0.3 * Math.sin(k * 0.22);
-            double s = subida * (1 - 0.6 * k / tam);
-            p = p.add(Math.cos(curva) * Math.cos(s), Math.sin(s), Math.sin(curva) * Math.cos(s));
-            double g = grossura * (1 - 0.5 * k / tam);
-            bola(a, p.x, p.y, p.z, g, b(luz == null ? (k % 5 == 0 ? Blocks.BLACKSTONE : Blocks.DARK_OAK_WOOD)
-                    : Blocks.STRIPPED_BIRCH_WOOD));
-            // veio de luz correndo por cima do ramo vivo
-            if (luz != null) por(a, p.x, p.y + g, p.z, b(luz));
-        }
-        return p;
-    }
-
-    /** A esfera pendurada na ponta do ramo. */
-    private static void universo(ServerWorld a, BlockPos ponta, int raio, net.minecraft.block.Block luz) {
-        BlockPos c = ponta.down(12 + raio);
-        for (int y = c.getY() + raio; y < ponta.getY(); y++) por(a, c.getX(), y, c.getZ(), b(Blocks.CHAIN));
+    private static void tufo(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
+        BlockState rosa = Blocks.CHERRY_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
+        BlockState lilas = b(Blocks.PURPLE_STAINED_GLASS), branco = b(Blocks.WHITE_STAINED_GLASS);
+        BlockState base = r.nextInt(5) < 3 ? rosa : r.nextBoolean() ? lilas : branco;
         for (int x = -raio; x <= raio; x++) for (int y = -raio; y <= raio; y++) for (int z = -raio; z <= raio; z++) {
-            int d = x * x + y * y + z * z;
-            if (d > raio * raio + 1) continue;
-            net.minecraft.block.Block bloco = luz == null
-                    ? ((x * 7 + y * 3 + z * 5) % 4 == 0 ? Blocks.CRACKED_DEEPSLATE_BRICKS : Blocks.BLACK_CONCRETE)
-                    : ((x + y * 2 + z) % 3 == 0 ? Blocks.WHITE_STAINED_GLASS : luz);
-            por(a, c.getX() + x, c.getY() + y, c.getZ() + z, b(bloco));
+            double d = Math.sqrt(x * x + y * y * 2.2 + z * z) / raio;
+            if (d > 1 || r.nextInt(100) > (d > 0.65 ? 48 : 9)) continue;
+            soAr(a, c.getX() + x, c.getY() + y, c.getZ() + z,
+                    r.nextInt(28) == 0 ? b(Blocks.PEARLESCENT_FROGLIGHT) : base);
         }
     }
 
-    private static void copa(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
-        net.minecraft.block.Block cor = r.nextInt(4) == 0 ? Blocks.FLOWERING_AZALEA_LEAVES : Blocks.CHERRY_LEAVES;
-        BlockState folha = cor.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
-        for (int x = -raio; x <= raio; x++) for (int y = -raio / 2; y <= raio / 2 + 1; y++)
-            for (int z = -raio; z <= raio; z++) {
-                double d = Math.sqrt(x * x + y * y * 3.5 + z * z) / raio;
-                if (d > 1 || r.nextInt(100) > (d > 0.6 ? 55 : 25)) continue;
-                BlockPos pos = c.add(x, y, z);
-                if (!a.getBlockState(pos).isAir()) continue;
-                a.setBlockState(pos, r.nextInt(70) == 0 ? b(Blocks.PEARLESCENT_FROGLIGHT) : folha, 18);
+    /** 18 ramos: 5 vivos, com um universo aceso na ponta, e 13 secos e retorcidos. */
+    private static void universos(ServerWorld a, java.util.Random r) {
+        net.minecraft.block.Block[] luzes = {Blocks.SEA_LANTERN, Blocks.SHROOMLIGHT, Blocks.OCHRE_FROGLIGHT,
+                Blocks.PEARLESCENT_FROGLIGHT, Blocks.VERDANT_FROGLIGHT};
+        int vivo = 0;
+        for (int i = 0; i < 18; i++) {
+            boolean aceso = i == 1 || i == 5 || i == 8 || i == 12 || i == 15;
+            double ang = i * Math.PI / 9 + 0.17, fase = r.nextDouble() * 6;
+            int tam = aceso ? 52 : 30 + r.nextInt(14), alto = 128 + (i * 11) % 30;
+            double x = 0, y = alto, z = 0;
+            for (int k = 6; k < tam; k++) {
+                double f = k / (double) tam, c = ang + 0.28 * Math.sin(k * 0.19 + fase);
+                x = Math.cos(c) * k;
+                z = Math.sin(c) * k;
+                y = alto + (aceso ? 18 * Math.sin(f * 2.4) : 10 * f + 4 * Math.sin(k * 0.3 + fase));
+                double g = (aceso ? 3.4 : 1.7) * (1 - f) + 0.6;
+                bola(a, x, y, z, g, b(aceso ? Blocks.STRIPPED_BIRCH_WOOD : Blocks.BLACKSTONE));
+                if (aceso) por(a, x, y + g, z, b(luzes[vivo]));
+                else if (k % 9 == 0) // gravetos mortos
+                    for (int s = 1; s < 7; s++) soAr(a, x + s * Math.cos(c + 1.6), y - s * 0.7, z + s * Math.sin(c + 1.6), b(Blocks.DARK_OAK_WOOD));
             }
-    }
-
-    /** Cada fruto é um universo, preso ao galho por uma corrente. */
-    private static void mundos(ServerWorld a, java.util.Random r, java.util.List<BlockPos> pontas) {
-        net.minecraft.block.Block[][] tipos = {
-            {Blocks.BLUE_CONCRETE, Blocks.GREEN_CONCRETE}, {Blocks.BLACKSTONE, Blocks.SHROOMLIGHT},
-            {Blocks.PACKED_ICE, Blocks.SNOW_BLOCK}, {Blocks.PURPUR_BLOCK, Blocks.AMETHYST_BLOCK},
-            {Blocks.RED_TERRACOTTA, Blocks.ORANGE_TERRACOTTA}, {Blocks.GRAY_CONCRETE, Blocks.CRYING_OBSIDIAN}};
-        for (int i = 0; i < 12; i++) {
-            BlockPos p = pontas.get(i * pontas.size() / 12);
-            int raio = 3 + r.nextInt(3), corda = 10 + r.nextInt(18);
-            BlockPos c = p.down(corda + raio);
-            for (int y = c.getY() + raio; y < p.getY(); y++) por(a, p.getX(), y, p.getZ(), b(Blocks.CHAIN));
-            net.minecraft.block.Block[] t = tipos[i % tipos.length];
-            for (int x = -raio; x <= raio; x++) for (int y = -raio; y <= raio; y++) for (int z = -raio; z <= raio; z++) {
-                if (x * x + y * y + z * z > raio * raio + 1) continue;
-                double manchas = Math.sin(x * 0.9 + i) + Math.sin(y * 1.1) + Math.sin(z * 0.8 + x * 0.4);
-                por(a, c.getX() + x, c.getY() + y, c.getZ() + z, b(manchas > 0.6 ? t[1] : t[0]));
+            if (aceso) {
+                bola(a, x, y, z, 5, b(luzes[vivo]));
+                for (int k = 0; k < 260; k++) { // halo ao redor do universo
+                    double u = k * 2.39996, v = 1 - (k + 0.5) / 130, s = Math.sqrt(1 - v * v);
+                    soAr(a, x + Math.cos(u) * s * 8, y + v * 8, z + Math.sin(u) * s * 8, b(Blocks.WHITE_STAINED_GLASS));
+                }
+                vivo++;
             }
         }
     }
@@ -263,71 +223,6 @@ final class Viagem {
     private static void soAr(ServerWorld a, double x, double y, double z, BlockState s) {
         BlockPos pos = BlockPos.ofFloored(x, y, z);
         if (a.getBlockState(pos).isAir()) a.setBlockState(pos, s, 18);
-    }
-
-    private static void lanterna(ServerWorld a, java.util.Random r, BlockPos p) {
-        for (int k = 0; k < 4; k++) {
-            int x = p.getX() + r.nextInt(9) - 4, z = p.getZ() + r.nextInt(9) - 4, fio = 4 + r.nextInt(6);
-            for (int y = 0; y < fio; y++) soAr(a, x, p.getY() - 2 - y, z, b(Blocks.CHAIN));
-            soAr(a, x, p.getY() - 2 - fio, z, b(Blocks.PEARLESCENT_FROGLIGHT));
-        }
-    }
-
-    /** Anéis de cristal inclinados, girando em volta do tronco. */
-    private static void anel(ServerWorld a, int altura, int raio, double inclina) {
-        for (int k = 0; k < 720; k++) {
-            double g = k * Math.PI / 360, x = Math.cos(g) * raio, z = Math.sin(g) * raio;
-            soAr(a, x, altura + x * inclina, z, b(k % 30 < 3 ? Blocks.OCHRE_FROGLIGHT : Blocks.PURPLE_STAINED_GLASS));
-        }
-    }
-
-    private static void ilhota(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
-        for (int x = -raio; x <= raio; x++) for (int z = -raio; z <= raio; z++) {
-            double d = Math.sqrt(x * x + z * z) / raio;
-            if (d > 1) continue;
-            int fundo = 1 + (int) ((1 - d) * raio) + r.nextInt(3);
-            for (int k = 0; k <= fundo; k++)
-                por(a, c.getX() + x, c.getY() - k, c.getZ() + z, b(k == 0 ? Blocks.MOSS_BLOCK
-                        : r.nextInt(12) == 0 ? Blocks.AMETHYST_BLOCK : Blocks.DEEPSLATE));
-        }
-        for (int y = 1; y <= 7; y++) por(a, c.getX(), c.getY() + y, c.getZ(), b(Blocks.STRIPPED_BIRCH_WOOD));
-        copa(a, r, c.up(8), 5);
-    }
-
-    /** Plataforma no alto da árvore, para ver todos os universos. */
-    private static void mirante(ServerWorld a) {
-        for (int x = -11; x <= 11; x++) for (int z = -11; z <= 11; z++) {
-            double d = Math.sqrt(x * x + z * z);
-            if (d > 11) continue;
-            for (int y = 171; y <= 175; y++) por(a, x, y, z, b(Blocks.AIR));
-            por(a, x, 170, z, b(d > 9.5 ? Blocks.QUARTZ_BRICKS : Blocks.SMOOTH_QUARTZ));
-        }
-        for (int y = 171; y <= 176; y++) por(a, 0, y, 0, b(Blocks.AMETHYST_BLOCK));
-        por(a, 0, 177, 0, b(Blocks.PEARLESCENT_FROGLIGHT));
-    }
-
-    /** Escada em espiral de meio em meio bloco, dá para subir sem pular. */
-    private static void escada(ServerWorld a) {
-        int passos = 139; // do chão (101) até o mirante (170)
-        for (int i = 0; i <= passos; i++) {
-            double altura = 101 + i * 0.5, f = (altura - 101) / 69.0;
-            double dentro = 4.5 + 6.5 * Math.pow(Math.max(0, 1 - f), 3) + 1.4;
-            int y = (int) altura;
-            BlockState s = Blocks.SMOOTH_QUARTZ_SLAB.getDefaultState().with(net.minecraft.block.SlabBlock.TYPE,
-                    i % 2 == 0 ? net.minecraft.block.enums.SlabType.BOTTOM : net.minecraft.block.enums.SlabType.DOUBLE);
-            for (int j = 0; j < 3; j++) {
-                double g = Math.PI + (i + j / 3.0) * 0.11;
-                for (double raio = dentro; raio <= dentro + 3; raio += 0.5) {
-                    double x = Math.cos(g) * raio, z = Math.sin(g) * raio;
-                    por(a, x, y, z, s);
-                    for (int k = 1; k <= 3; k++) por(a, x, y + k, z, b(Blocks.AIR));
-                }
-            }
-            if (i % 12 == 0) {
-                double g = Math.PI + i * 0.11;
-                por(a, Math.cos(g) * (dentro + 3.5), y + 1, Math.sin(g) * (dentro + 3.5), b(Blocks.OCHRE_FROGLIGHT));
-            }
-        }
     }
 
     private static void caminho(ServerWorld a) {
