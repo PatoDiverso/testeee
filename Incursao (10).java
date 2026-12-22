@@ -1,0 +1,276 @@
+package com.exemplo.incursao;
+
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LightningEntity;
+import net.minecraft.entity.SpawnReason;
+import net.minecraft.entity.boss.BossBar;
+import net.minecraft.entity.boss.ServerBossBar;
+import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.math.random.Random;
+import net.minecraft.world.Heightmap;
+import net.minecraft.world.World;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+public final class Incursao {
+    private static boolean ativa;
+    private static int tempo, total, depois;
+    private static BlockPos nucleo;
+    private static BlockState blocoOriginal;
+    private static final List<UUID> invasores = new ArrayList<>();
+    private static final ServerBossBar barra = new ServerBossBar(
+            Text.literal("INCURSÃO"), BossBar.Color.RED, BossBar.Style.NOTCHED_10);
+
+    public static boolean iniciar(MinecraftServer server, int segundos) {
+        ServerWorld mundo = server.getOverworld();
+        if (ativa || mundo.getPlayers().isEmpty()) return false;
+        if (depois > 0) encerrar(server);
+        ServerPlayerEntity alvo = mundo.getPlayers().get(mundo.random.nextInt(mundo.getPlayers().size()));
+
+        nucleo = null;
+        ativa = true;
+        mundo.setWeather(0, segundos * 20, true, false);
+        tempo = 0;
+        total = segundos * 20;
+        avisar(server, "§4§lINCURSÃO DETECTADA! §cOutra Terra está se aproximando.");
+        Missao.iniciar(server, alvo);
+        return true;
+    }
+
+    static void tick(MinecraftServer server) {
+        ServerWorld mundo = server.getOverworld();
+        Random random = mundo.random;
+        Missao.tick(server);
+
+        if (!ativa && depois > 0) {
+            depoisDoFim(server, mundo);
+            return;
+        }
+        if (!ativa) {
+            // em média uma vez por hora de jogo, se a regra estiver ligada
+            if (mundo.getGameRules().getBoolean(IncursaoMod.ALEATORIA) && random.nextInt(72000) == 0) {
+                iniciar(server, 1800);
+            }
+            return;
+        }
+        ServerWorld la = server.getWorld(Missao.OUTRA);
+        if (mundo.getPlayers().isEmpty() && (la == null || la.getPlayers().isEmpty())) return; // pausa
+
+        tempo++;
+        float progresso = Math.min(1f, (float) tempo / total);
+        Melancolia.tick(mundo, tempo, total, progresso);
+
+        // núcleo destruído: o mundo está salvo
+        if (nucleo != null && tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
+            avisar(server, "§a§lBomba deles destruída! §aA sua explodiu do outro lado.");
+            avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
+            if (mundo.getBlockState(nucleo).isAir()) mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
+            nucleo = null;
+            cutscene(server, 7f);
+            for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) Viagem.exilarNoEspaco(p);
+            encerrar(server);
+            return;
+        }
+        if (tempo >= total) {
+            // primeiro a cutscene (12 s), depois o desastre
+            if (tempo == total) {
+                Missao.prender(server);
+                barra.clearPlayers();
+                for (ServerPlayerEntity p : mundo.getPlayers()) {
+                    p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                            net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
+                    PacketByteBuf buf = PacketByteBufs.create();
+                    buf.writeFloat(2f);
+                    ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+                }
+            }
+            if (tempo == total + 240) cutscene(server, 6f);
+            if (tempo >= total + 440) colidir(server, mundo);
+            return;
+        }
+        // farol no Núcleo e distância na tela
+        if (nucleo != null && tempo % 4 == 0) {
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                    nucleo.getX() + 0.5, nucleo.getY() + 14, nucleo.getZ() + 0.5, 20, 0.1, 7, 0.1, 0);
+        }
+        if (nucleo != null && tempo % 20 == 0) {
+            for (ServerPlayerEntity p : mundo.getPlayers()) {
+                int d = (int) Math.sqrt(p.getBlockPos().getSquaredDistance(nucleo));
+                p.sendMessage(Text.literal("§dBomba deles a " + d + " blocos §7(X " + nucleo.getX()
+                        + " Z " + nucleo.getZ() + ")"), true);
+            }
+        }
+
+        if (tempo % 10 == 0) sincronizar(server, progresso);
+
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            // tremores e batimentos ficam mais frequentes perto do fim
+            if (tempo % (int) (100 - 80 * progresso) == 0) {
+                p.playSound(SoundEvents.ENTITY_WARDEN_HEARTBEAT, SoundCategory.AMBIENT, 1f, 0.6f);
+                if (progresso > 0.5f && p.isOnGround()) {
+                    p.addVelocity((random.nextFloat() - 0.5) * 0.4, 0.15, (random.nextFloat() - 0.5) * 0.4);
+                    p.velocityModified = true;
+                }
+            }
+            if (random.nextFloat() < 0.002f + 0.02f * progresso) {
+                LightningEntity raio = EntityType.LIGHTNING_BOLT.create(mundo);
+                if (raio != null) {
+                    raio.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(posicaoPerto(mundo, p.getBlockPos(), 10, 60)));
+                    raio.setCosmetic(true);
+                    mundo.spawnEntity(raio);
+                }
+            }
+            if (tempo % 900 == 0) invadir(mundo, p);
+        }
+    }
+
+    private static void cutscene(MinecraftServer server, float tipo) {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeFloat(tipo);
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+        }
+    }
+
+    static void plantarBomba(MinecraftServer server, ServerPlayerEntity p) {
+        ServerWorld mundo = server.getOverworld();
+        if (!ativa || nucleo != null || tempo >= total) return;
+        nucleo = posicaoPerto(mundo, p.getBlockPos(), 30, 50);
+        blocoOriginal = mundo.getBlockState(nucleo);
+        mundo.setBlockState(nucleo, Blocks.CRYING_OBSIDIAN.getDefaultState());
+        p.giveItemStack(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_PICKAXE));
+        avisar(server, "§4§lELES PLANTARAM UMA BOMBA! §cDestrua a obsidiana chorona em X "
+                + nucleo.getX() + " Y " + nucleo.getY() + " Z " + nucleo.getZ());
+    }
+
+    private static void invadir(ServerWorld mundo, ServerPlayerEntity p) {
+        invasores.removeIf(id -> {
+            Entity e = mundo.getEntity(id);
+            return e == null || !e.isAlive();
+        });
+        EntityType<?>[] tipos = {Invasor.TIPO};
+        for (int i = 0; i < 2 && invasores.size() < 4; i++) {
+            EntityType<?> tipo = tipos[mundo.random.nextInt(tipos.length)];
+            Entity e = tipo.spawn(mundo, posicaoPerto(mundo, p.getBlockPos(), 12, 24), SpawnReason.EVENT);
+            if (e instanceof MobEntity mob) {
+                mob.setCustomName(Text.literal("§5Invasor de outro universo"));
+                mob.setGlowing(true);
+                invasores.add(mob.getUuid());
+            }
+        }
+    }
+
+    private static void colidir(MinecraftServer server, ServerWorld mundo) {
+        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        avisar(server, "§4§lCOLISÃO!");
+        avisar(server, "§8§oVocê ouve bilhões de vozes. Depois, nenhuma.");
+        for (ServerPlayerEntity p : List.copyOf(mundo.getPlayers())) {
+            for (int i = 0; i < 12; i++) {
+                BlockPos pos = posicaoPerto(mundo, p.getBlockPos(), 8, 32);
+                mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
+                        destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+            }
+            Viagem.exilarNoEspaco(p);
+        }
+        ativa = false;
+        if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
+        barra.clearPlayers();
+        depois = 6000;
+        mundo.setWeather(6000, 0, false, false);
+        avisar(server, "§7Depois do fim. §8(5 minutos; /incursao parar restaura o mundo)");
+    }
+
+    private static void depoisDoFim(MinecraftServer server, ServerWorld mundo) {
+        if (mundo.getPlayers().isEmpty()) return;
+        depois--;
+        if (depois == 0) {
+            depois = 1;
+            encerrar(server);
+            avisar(server, "§fA primeira manhã. Alguma coisa ainda cresce.");
+            return;
+        }
+        if (depois % 10 == 0) {
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                PacketByteBuf buf = PacketByteBufs.create();
+                buf.writeFloat(p.getWorld().getRegistryKey() == World.OVERWORLD ? 1.2f : -1f);
+                ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+            }
+            for (ServerPlayerEntity p : mundo.getPlayers())
+                mundo.spawnParticles(net.minecraft.particle.ParticleTypes.ASH,
+                        p.getX(), p.getY() + 3, p.getZ(), 150, 10, 4, 10, 0);
+        }
+        if (depois % 1000 == 500) {
+            String[] cartas = {"Mãe, estou no porão. Volta logo.", "Guardei seu lugar à mesa.",
+                    "Se você sobreviveu, regue as plantas.", "Não foi culpa sua.",
+                    "Feliz aniversário. Caso eu não esteja.", "A luz acabou. Te amo."};
+            for (ServerPlayerEntity p : mundo.getPlayers()) {
+                net.minecraft.item.ItemStack carta = new net.minecraft.item.ItemStack(net.minecraft.item.Items.PAPER);
+                carta.setCustomName(Text.literal("§7" + cartas[mundo.random.nextInt(cartas.length)]));
+                p.giveItemStack(carta);
+                p.sendMessage(Text.literal("§8Você encontrou uma carta entre as cinzas."), true);
+            }
+        }
+    }
+
+    public static void encerrar(MinecraftServer server) {
+        if (!ativa && depois == 0) return;
+        depois = 0;
+        ativa = false;
+        ServerWorld mundo = server.getOverworld();
+        if (nucleo != null && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
+            mundo.setBlockState(nucleo, blocoOriginal);
+        for (UUID id : invasores) {
+            Entity e = mundo.getEntity(id);
+            if (e != null) e.discard();
+        }
+        invasores.clear();
+        Missao.encerrar(server);
+        Melancolia.encerrar(mundo);
+        mundo.setWeather(6000, 0, false, false);
+        sincronizar(server, -1f);
+    }
+
+    private static void sincronizar(MinecraftServer server, float progresso) {
+        barra.setPercent(Math.max(0f, 1f - progresso));
+        int resto = (total - tempo) / 20;
+        barra.setName(Text.literal(String.format("INCURSÃO - colisão em %d:%02d", resto / 60, resto % 60)));
+
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            boolean ve = progresso >= 0 && (p.getWorld().getRegistryKey() == World.OVERWORLD
+                    || p.getWorld().getRegistryKey() == Missao.OUTRA);
+            if (ve) barra.addPlayer(p); else barra.removePlayer(p);
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeFloat(ve ? progresso : -1f);
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+        }
+        if (progresso < 0) barra.clearPlayers();
+    }
+
+    static BlockPos posicaoPerto(ServerWorld mundo, BlockPos centro, int min, int max) {
+        double angulo = mundo.random.nextDouble() * Math.PI * 2;
+        int d = min + mundo.random.nextInt(max - min + 1);
+        BlockPos pos = centro.add((int) (Math.cos(angulo) * d), 0, (int) (Math.sin(angulo) * d));
+        mundo.getChunk(pos); // garante que a altura seja lida corretamente
+        return mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, pos);
+    }
+
+    static void avisar(MinecraftServer server, String texto) {
+        server.getPlayerManager().broadcast(Text.literal(texto), false);
+    }
+}

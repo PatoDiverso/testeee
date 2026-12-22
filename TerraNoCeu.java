@@ -18,7 +18,7 @@ final class TerraNoCeu {
         float t = (ctx.world().getTime() % 240000) + ctx.tickDelta();
         Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
         Vector3f centro = new Vector3f(0, 0.65f, -0.76f).normalize().mul(100);
-        float raio = minha ? 13 : 8 + 46 * suave;
+        float raio = minha ? 34 + 22 * suave : 8 + 46 * suave;
 
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         RenderSystem.disableDepthTest();

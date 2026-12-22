@@ -38,6 +38,34 @@ public final class Missao {
     private static final List<UUID> guardas = new ArrayList<>();
     private static final Map<BlockPos, BlockState> antesAqui = new LinkedHashMap<>(), antesLa = new LinkedHashMap<>();
 
+    private static final ArrayDeque<BlockPos> ruinas = new ArrayDeque<>();
+
+    /** Fila de colunas a destruir, das mais próximas para as mais distantes. */
+    private static void prepararRuinas(BlockPos centro) {
+        ruinas.clear();
+        List<BlockPos> lista = new ArrayList<>();
+        for (int x = -64; x <= 64; x++) for (int z = -64; z <= 64; z++)
+            if (x * x + z * z <= 4096 && x * x + z * z > 30) lista.add(centro.add(x, 0, z));
+        lista.sort(Comparator.comparingDouble(p -> p.getSquaredDistance(centro)));
+        ruinas.addAll(lista);
+    }
+
+    private static void arruinar(ServerWorld la) {
+        for (int i = 0; i < 800 && !ruinas.isEmpty(); i++) {
+            BlockPos topo = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ruinas.poll()).down();
+            while (la.getBlockState(topo).isIn(net.minecraft.registry.tag.BlockTags.LEAVES)
+                    || la.getBlockState(topo).isAir() && topo.getY() > 62) {
+                la.setBlockState(topo, Blocks.AIR.getDefaultState(), 18);
+                topo = topo.down();
+            }
+            if (la.getBlockState(topo).isOf(Blocks.GRASS_BLOCK)) {
+                la.setBlockState(topo, Blocks.COARSE_DIRT.getDefaultState(), 18);
+                la.setBlockState(topo.up(), la.random.nextInt(90) == 0 ? Blocks.FIRE.getDefaultState()
+                        : Blocks.AIR.getDefaultState(), 18);
+            }
+        }
+    }
+
     static void iniciar(MinecraftServer server, ServerPlayerEntity alvo) {
         ServerWorld aqui = server.getOverworld();
         naveAqui = null;
@@ -118,6 +146,7 @@ public final class Missao {
                 construir(la, naveLa, antesLa);
             }
             p.teleport(la, naveLa.getX() + 1.5, naveLa.getY(), naveLa.getZ() + 0.5, p.getYaw(), 0);
+            prepararRuinas(naveLa);
             guardar(la, p);
         }
         if (relogio % 20 == 0) { // o console volta se for destruído
@@ -126,8 +155,9 @@ public final class Missao {
             if (naveLa != null && !la.getPlayers().isEmpty() && !la.getBlockState(naveLa).isOf(Blocks.LODESTONE))
                 la.setBlockState(naveLa, Blocks.LODESTONE.getDefaultState());
         }
+        if (!la.getPlayers().isEmpty()) arruinar(la);
         if (relogio % 5 == 0) for (ServerPlayerEntity p : la.getPlayers()) inferno(la, p);
-        if (relogio % 400 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
+        if (relogio % 900 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
     }
 
     /** Um overworld em ruínas: grama morta, árvores peladas, crateras e fogo. */
@@ -159,7 +189,7 @@ public final class Missao {
 
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
         guardas.removeIf(id -> la.getEntity(id) == null);
-        for (int i = 0; i < 3 && guardas.size() < 9; i++) {
+        for (int i = 0; i < 2 && guardas.size() < 4; i++) {
             EntityType<?> tipo = Invasor.TIPO;
             Entity e = tipo.spawn(la, Incursao.posicaoPerto(la, p.getBlockPos(), 16, 28), SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {

@@ -234,10 +234,10 @@ final class Melancolia {
         });
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             if (p.isCreative() || p.isSpectator()) continue;
-            if (tempo % 400 == 60) {
+            if (tempo % 900 == 60) {
                 p.sendMessage(Text.literal("§cEles atravessaram. Querem salvar a própria casa."), true);
                 EntityType<?>[] tipos = {Invasor.TIPO};
-                for (int i = 0; i < 2 + (int) (3 * progresso) && inimigos.size() < 16; i++)
+                for (int i = 0; i < 1 + (int) (2 * progresso) && inimigos.size() < 5; i++)
                     soldado(mundo, p, tipos[mundo.random.nextInt(tipos.length)], "§cSoldado da outra Terra");
             }
             if (!chefeVeio && progresso > 0.6f) {
@@ -265,6 +265,7 @@ final class Melancolia {
     }
 
     private static void queimar(ServerWorld mundo, int tempo) {
+        List<BlockPos> vizinhas = new ArrayList<>();
         queimando.entrySet().removeIf(folha -> {
             BlockPos pos = folha.getKey();
             if (!mundo.getBlockState(pos).isIn(BlockTags.LEAVES)) return true;
@@ -277,8 +278,13 @@ final class Melancolia {
             folha.setValue(folha.getValue() - 1);
             if (folha.getValue() > 0) return false;
             trocar(mundo, pos, Blocks.AIR.getDefaultState());
+            for (net.minecraft.util.math.Direction lado : net.minecraft.util.math.Direction.values())
+                vizinhas.add(pos.offset(lado));
             return true;
         });
+        for (BlockPos v : vizinhas)
+            if (queimando.size() < 900 && mundo.getBlockState(v).isIn(BlockTags.LEAVES))
+                queimando.putIfAbsent(v, 3 + mundo.random.nextInt(6));
     }
 
     private static void caos(ServerWorld mundo, int tempo, int total, float progresso) {
@@ -324,7 +330,7 @@ final class Melancolia {
             f.setValue(f.getValue() - 1);
             if (tempo % 3 == 0) mundo.spawnParticles(ParticleTypes.REVERSE_PORTAL,
                     pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 0.5, 40, 0.15, 1.8, 0.15, 0.02);
-            if (f.getValue() % 300 == 0 && inimigos.size() < 20 && !mundo.getPlayers().isEmpty()) {
+            if (f.getValue() % 300 == 0 && inimigos.size() < 7 && !mundo.getPlayers().isEmpty()) {
                 MobEntity m = soldado(mundo, mundo.getPlayers().get(0), Invasor.TIPO, "§5Vindo da fenda");
                 if (m != null) m.refreshPositionAfterTeleport(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
             }
@@ -343,8 +349,8 @@ final class Melancolia {
         BlockPos chao = topo.down();
         BlockState estado = mundo.getBlockState(chao);
         if (estado.isOf(Blocks.GRASS_BLOCK)) trocar(mundo, chao, Blocks.COARSE_DIRT.getDefaultState());
-        else if (estado.isIn(BlockTags.LEAVES) && queimando.size() < 300)
-            queimando.putIfAbsent(chao.toImmutable(), 20 + mundo.random.nextInt(40));
+        else if (estado.isIn(BlockTags.LEAVES) && queimando.size() < 900)
+            queimando.putIfAbsent(chao.toImmutable(), 3 + mundo.random.nextInt(8));
     }
 
     static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
