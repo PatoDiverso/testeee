@@ -11,7 +11,7 @@ public class IncursaoClient implements ClientModInitializer {
     public static float progresso = -1f;
     private static int cena = -1;
     private static boolean depois, voltando;
-    private static int viagem = -1;
+    private static int viagem = -1, tipo;
     private static int relogio;
 
     @Override
@@ -19,8 +19,9 @@ public class IncursaoClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {
-                if (p >= 4) { viagem = 0; voltando = p == 5; }
-                else if (p > 1.5f) cena = 0; // sinal de colisão
+                if (p >= 6) { cena = 0; viagem = -1; tipo = p == 6 ? 1 : 2; }
+                else if (p >= 4) { viagem = 0; voltando = p == 5; }
+                else if (p > 1.5f) { cena = 0; tipo = 0; } // sinal de colisão
                 else {
                     depois = p > 1;
                     progresso = depois ? 1 : p;
@@ -33,7 +34,7 @@ public class IncursaoClient implements ClientModInitializer {
             relogio++;
             if (client.world == null || (viagem >= 0 && ++viagem > 110)) viagem = -1;
             if (client.world == null) cena = -1;
-            else if (cena >= 0 && ++cena > 240) cena = -1;
+            else if (cena >= 0 && ++cena > (tipo == 0 ? 240 : 200)) cena = -1;
         });
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register(IncursaoClient::hud);
         // o mundo fica em silêncio
@@ -51,7 +52,8 @@ public class IncursaoClient implements ClientModInitializer {
             return;
         }
         if (cena >= 0) {
-            cutscene(g, w, h, cena + delta);
+            if (tipo == 0) cutscene(g, w, h, cena + delta);
+            else destruicao(g, w, h, cena + delta, tipo == 1);
             return;
         }
         if (progresso < 0.5f) return;
@@ -86,6 +88,44 @@ public class IncursaoClient implements ClientModInitializer {
         g.fill(x - 56 - (int) t % 3 * 5, y - 5, x - 40, y + 5, 0xFFFF8A2A);
         g.drawCenteredTextWithShadow(net.minecraft.client.MinecraftClient.getInstance().textRenderer,
                 voltando ? "Voltando para casa..." : "Rumo à outra Terra...", x, h - h / 6, 0xFFDDDDDD);
+    }
+
+    /** Um planeta só: o seu (vivo, sendo destruído) ou o outro (morto, em chamas). */
+    private static void destruicao(net.minecraft.client.gui.DrawContext g, int w, int h, float t, boolean sua) {
+        g.fill(0, 0, w, h, sua ? 0xFF03030A : 0xFF120303);
+        for (int i = 0; i < 160; i++)
+            g.fill((i * 7919) % w, (i * 3571) % h, (i * 7919) % w + 1, (i * 3571) % h + 1, 0xFFB0B0C0);
+        int r = h / 4, cx = w / 2, cy = h / 2;
+        if (t < 130) {
+            int tremor = (int) (Math.sin(t * 2.7) * t / 25);
+            planeta(g, cx + tremor, cy, r, sua ? 0x1F5FA8 : 0x1C1416, sua ? 0x3F7D3A : 0x35201C,
+                    0, sua ? t / 130f : 1f);
+            for (int i = 0; i < (sua ? (int) (t / 4) : 40); i++) { // focos de fogo e explosões
+                double a = i * 2.39996, d = r * ((i * 37 % 100) / 110.0);
+                int x = cx + tremor + (int) (Math.cos(a) * d), y = cy + (int) (Math.sin(a) * d);
+                int s = 1 + (int) ((t + i * 7) % 24) / 4;
+                g.fill(x - s, y - s, x + s, y + s, (t + i * 7) % 24 < 8 ? 0xFFFFE08A : 0xCCFF5A1F);
+            }
+            if (sua) for (int i = 0; i < 6; i++) { // meteoros
+                float k = ((t + i * 13) % 40) / 40f;
+                int x = cx + (int) ((1 - k) * w / 2), y = cy - r / 2 + i * r / 6 - (int) ((1 - k) * h / 3);
+                g.fill(x, y, x + 5, y + 5, 0xFFFF8A2A);
+            }
+        } else if (t < 175) { // o planeta se parte
+            for (int i = 0; i < 400; i++) {
+                double a = i * 2.39996;
+                float v = (0.4f + (i * 37 % 100) / 30f) * (t - 130);
+                int x = cx + (int) (Math.cos(a) * v * 2), y = cy + (int) (Math.sin(a) * v), s = 1 + i % 6;
+                g.fill(x, y, x + s, y + s, i % 3 == 0 ? 0xFFFFE08A : i % 3 == 1 ? 0xFFFF5A1F : 0xFF4A3A30);
+            }
+            if (t < 150) g.fill(0, 0, w, h, (int) (255 * (150 - t) / 20f) << 24 | 0xFFFFFF);
+        } else g.fill(0, 0, w, h, 0xFF000000);
+        g.fill(0, 0, w, h / 10, 0xFF000000);
+        g.fill(0, h - h / 10, w, h, 0xFF000000);
+        String frase = t < 130 ? (sua ? "A nossa casa está caindo." : "Um mundo que já estava morrendo.")
+                : t < 175 ? "" : (sua ? "A Terra se foi." : "Você salvou o seu mundo. O deles acabou.");
+        g.drawCenteredTextWithShadow(net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                frase, cx, h - h / 7, 0xFFDDDDDD);
     }
 
     private static void cutscene(net.minecraft.client.gui.DrawContext g, int w, int h, float t) {

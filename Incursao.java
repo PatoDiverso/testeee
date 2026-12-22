@@ -82,6 +82,7 @@ public final class Incursao {
             avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
             if (mundo.getBlockState(nucleo).isAir()) mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
             nucleo = null;
+            cutscene(server, 7f);
             encerrar(server);
             return;
         }
@@ -92,13 +93,14 @@ public final class Incursao {
                 barra.clearPlayers();
                 for (ServerPlayerEntity p : mundo.getPlayers()) {
                     p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                            net.minecraft.entity.effect.StatusEffects.RESISTANCE, 260, 4));
+                            net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
                     PacketByteBuf buf = PacketByteBufs.create();
                     buf.writeFloat(2f);
                     ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
                 }
             }
-            if (tempo >= total + 240) colidir(server, mundo);
+            if (tempo == total + 240) cutscene(server, 6f);
+            if (tempo >= total + 440) colidir(server, mundo);
             return;
         }
         // farol no Núcleo e distância na tela
@@ -134,6 +136,14 @@ public final class Incursao {
                 }
             }
             if (tempo % 300 == 0) invadir(mundo, p);
+        }
+    }
+
+    private static void cutscene(MinecraftServer server, float tipo) {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeFloat(tipo);
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
         }
     }
 

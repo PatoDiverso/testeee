@@ -123,7 +123,26 @@ public final class Missao {
             if (naveLa != null && !la.getPlayers().isEmpty() && !la.getBlockState(naveLa).isOf(Blocks.LODESTONE))
                 la.setBlockState(naveLa, Blocks.LODESTONE.getDefaultState());
         }
+        if (relogio % 5 == 0) for (ServerPlayerEntity p : la.getPlayers()) inferno(la, p);
         if (relogio % 400 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
+    }
+
+    /** O mundo morto: fogo, magma e explosões ao redor de quem chega. */
+    private static void inferno(ServerWorld la, ServerPlayerEntity p) {
+        for (int i = 0; i < 8; i++) {
+            BlockPos ar = Incursao.posicaoPerto(la, p.getBlockPos(), 6, 32);
+            BlockState chao = la.getBlockState(ar.down());
+            if (ar.getSquaredDistance(naveLa) < 64 || !la.getBlockState(ar).isAir()
+                    || !(chao.isOf(Blocks.BASALT) || chao.isOf(Blocks.BLACKSTONE))) continue;
+            if (i == 0) la.setBlockState(ar.down(), Blocks.MAGMA_BLOCK.getDefaultState());
+            la.setBlockState(ar, Blocks.FIRE.getDefaultState());
+        }
+        if (relogio % 30 == 0) {
+            BlockPos alvo = Incursao.posicaoPerto(la, p.getBlockPos(), 14, 36);
+            if (alvo.getSquaredDistance(naveLa) > 100)
+                la.createExplosion(null, alvo.getX(), alvo.getY(), alvo.getZ(), 4f, World.ExplosionSourceType.NONE);
+        }
+        la.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA, p.getX(), p.getY(), p.getZ(), 6, 12, 1, 12, 0);
     }
 
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
