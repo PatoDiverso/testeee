@@ -30,7 +30,7 @@ import java.util.UUID;
 
 public final class Incursao {
     private static boolean ativa;
-    private static int tempo, total;
+    private static int tempo, total, depois;
     private static BlockPos nucleo;
     private static BlockState blocoOriginal;
     private static final List<UUID> invasores = new ArrayList<>();
@@ -40,6 +40,7 @@ public final class Incursao {
     public static boolean iniciar(MinecraftServer server, int segundos) {
         ServerWorld mundo = server.getOverworld();
         if (ativa || mundo.getPlayers().isEmpty()) return false;
+        if (depois > 0) encerrar(server);
         ServerPlayerEntity alvo = mundo.getPlayers().get(mundo.random.nextInt(mundo.getPlayers().size()));
 
         nucleo = posicaoPerto(mundo, alvo.getBlockPos(), 30, 50);
@@ -60,6 +61,10 @@ public final class Incursao {
         ServerWorld mundo = server.getOverworld();
         Random random = mundo.random;
 
+        if (!ativa && depois > 0) {
+            depoisDoFim(server, mundo);
+            return;
+        }
         if (!ativa) {
             // em média uma vez por hora de jogo, se a regra estiver ligada
             if (mundo.getGameRules().getBoolean(IncursaoMod.ALEATORIA) && random.nextInt(72000) == 0) {
@@ -162,14 +167,53 @@ public final class Incursao {
             }
             if (!p.isCreative() && !p.isSpectator()) p.kill();
         }
-        encerrar(server);
+        ativa = false;
+        if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
+        barra.clearPlayers();
+        depois = 6000;
+        mundo.setWeather(6000, 0, false, false);
+        avisar(server, "§7Depois do fim. §8(5 minutos; /incursao parar restaura o mundo)");
+    }
+
+    private static void depoisDoFim(MinecraftServer server, ServerWorld mundo) {
+        if (mundo.getPlayers().isEmpty()) return;
+        depois--;
+        if (depois == 0) {
+            depois = 1;
+            encerrar(server);
+            avisar(server, "§fA primeira manhã. Alguma coisa ainda cresce.");
+            return;
+        }
+        if (depois % 10 == 0) {
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                PacketByteBuf buf = PacketByteBufs.create();
+                buf.writeFloat(p.getWorld().getRegistryKey() == World.OVERWORLD ? 3f : -1f);
+                ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+            }
+            for (ServerPlayerEntity p : mundo.getPlayers())
+                mundo.spawnParticles(net.minecraft.particle.ParticleTypes.ASH,
+                        p.getX(), p.getY() + 3, p.getZ(), 150, 10, 4, 10, 0);
+        }
+        if (depois % 1000 == 500) {
+            String[] cartas = {"Mãe, estou no porão. Volta logo.", "Guardei seu lugar à mesa.",
+                    "Se você sobreviveu, regue as plantas.", "Não foi culpa sua.",
+                    "Feliz aniversário. Caso eu não esteja.", "A luz acabou. Te amo."};
+            for (ServerPlayerEntity p : mundo.getPlayers()) {
+                net.minecraft.item.ItemStack carta = new net.minecraft.item.ItemStack(net.minecraft.item.Items.PAPER);
+                carta.setCustomName(Text.literal("§7" + cartas[mundo.random.nextInt(cartas.length)]));
+                p.giveItemStack(carta);
+                p.sendMessage(Text.literal("§8Você encontrou uma carta entre as cinzas."), true);
+            }
+        }
     }
 
     public static void encerrar(MinecraftServer server) {
-        if (!ativa) return;
+        if (!ativa && depois == 0) return;
+        depois = 0;
         ativa = false;
         ServerWorld mundo = server.getOverworld();
-        if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
+        if (nucleo != null && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
+            mundo.setBlockState(nucleo, blocoOriginal);
         for (UUID id : invasores) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();

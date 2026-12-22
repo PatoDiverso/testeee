@@ -10,6 +10,7 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     private static int cena = -1;
+    private static boolean depois;
     private static int relogio;
 
     @Override
@@ -18,7 +19,10 @@ public class IncursaoClient implements ClientModInitializer {
             float p = buf.readFloat();
             client.execute(() -> {
                 if (p > 1.5f) cena = 0; // sinal de colisão
-                else progresso = p;
+                else {
+                    depois = p > 1;
+                    progresso = depois ? 1 : p;
+                }
             });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> progresso = -1f);
@@ -34,7 +38,7 @@ public class IncursaoClient implements ClientModInitializer {
             if (progresso >= 0) client.getMusicTracker().stop();
         });
         // depois do céu e antes do terreno: montanhas ficam na frente do planeta
-        WorldRenderEvents.AFTER_SETUP.register(ctx -> TerraNoCeu.desenhar(ctx, progresso));
+        WorldRenderEvents.AFTER_SETUP.register(ctx -> TerraNoCeu.desenhar(ctx, depois ? -1 : progresso));
     }
 
     private static void hud(net.minecraft.client.gui.DrawContext g, float delta) {
@@ -44,6 +48,10 @@ public class IncursaoClient implements ClientModInitializer {
             return;
         }
         if (progresso < 0.5f) return;
+        if (depois) {
+            g.fill(0, 0, w, h, 0x33202020); // o mundo perde a cor
+            return;
+        }
         // bordas vermelhas que batem como um coração, cada vez mais rápido
         float batida = (float) Math.pow(Math.abs(Math.sin(relogio * (0.05 + 0.2 * progresso))), 4);
         int alfa = (int) ((progresso - 0.5f) * 2 * (25 + 45 * batida));

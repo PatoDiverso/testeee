@@ -32,6 +32,8 @@ import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.mob.MobEntity;
 
+import net.minecraft.entity.FallingBlockEntity;
+
 import java.util.*;
 
 /** A parte triste: cinzas, natureza morrendo, ecos e transmissões. */
@@ -51,6 +53,9 @@ final class Melancolia {
     private static boolean chefeVeio;
 
     private static final Map<BlockPos, Integer> queimando = new HashMap<>();
+
+    private static final Map<BlockPos, Integer> fendas = new HashMap<>();
+    private static final Map<UUID, Integer> rochas = new HashMap<>();
 
     private static final String[] RADIO = {
         "Alô? Tem alguém aí? Nosso céu está estranho.",
@@ -109,6 +114,7 @@ final class Melancolia {
         fimDosTempos(mundo, tempo, total, progresso);
         combate(mundo, tempo, progresso);
         queimar(mundo, tempo);
+        caos(mundo, tempo, total, progresso);
 
         // os ecos só olham para você; ao chegar perto, falam e viram cinza
         ecos.removeIf(id -> {
@@ -226,6 +232,57 @@ final class Melancolia {
         });
     }
 
+    private static void caos(ServerWorld mundo, int tempo, int total, float progresso) {
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            // fases anunciadas na tela
+            String fase = tempo == total / 4 ? "§cFASE I: O céu se parte"
+                    : tempo == total / 2 ? "§cFASE II: A terra se levanta"
+                    : tempo == total * 3 / 4 ? "§4FASE III: Ninguém vem nos salvar" : null;
+            if (fase != null) {
+                p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal(fase)));
+                p.playSound(SoundEvents.BLOCK_BELL_USE, SoundCategory.AMBIENT, 2f, 0.5f);
+            }
+            if (progresso > 0.3f && tempo % 500 == 0 && fendas.size() < 4)
+                fendas.put(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 20), 1200);
+            // pedaços do chão sobem para o céu
+            if (progresso > 0.4f && tempo % 3 == 0 && rochas.size() < 60) {
+                BlockPos chao = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,
+                        p.getBlockPos().add(mundo.random.nextBetween(-24, 24), 0,
+                                mundo.random.nextBetween(-24, 24))).down();
+                BlockState s = mundo.getBlockState(chao);
+                if ((s.isIn(BlockTags.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))
+                        && chao.getSquaredDistance(p.getBlockPos()) > 25) {
+                    Mudanca velha = mudancas.get(chao);
+                    mudancas.put(chao, new Mudanca(velha == null ? s : velha.antes(), Blocks.AIR.getDefaultState()));
+                    FallingBlockEntity rocha = FallingBlockEntity.spawnFromBlock(mundo, chao, s);
+                    rocha.dropItem = false;
+                    rocha.setNoGravity(true);
+                    rocha.setVelocity(0, 0.15 + 0.3 * mundo.random.nextDouble(), 0);
+                    rocha.velocityModified = true;
+                    rochas.put(rocha.getUuid(), 90);
+                }
+            }
+        }
+        rochas.entrySet().removeIf(r -> {
+            r.setValue(r.getValue() - 1);
+            if (r.getValue() > 0) return false;
+            Entity e = mundo.getEntity(r.getKey());
+            if (e != null) e.discard();
+            return true;
+        });
+        fendas.entrySet().removeIf(f -> {
+            BlockPos pos = f.getKey();
+            f.setValue(f.getValue() - 1);
+            if (tempo % 3 == 0) mundo.spawnParticles(ParticleTypes.REVERSE_PORTAL,
+                    pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 0.5, 40, 0.15, 1.8, 0.15, 0.02);
+            if (f.getValue() % 300 == 0 && inimigos.size() < 20 && !mundo.getPlayers().isEmpty()) {
+                MobEntity m = soldado(mundo, mundo.getPlayers().get(0), EntityType.VINDICATOR, "§5Vindo da fenda");
+                if (m != null) m.refreshPositionAfterTeleport(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+            }
+            return f.getValue() <= 0;
+        });
+    }
+
     private static void murchar(ServerWorld mundo, BlockPos centro) {
         if (mudancas.size() >= 60000) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
@@ -256,6 +313,12 @@ final class Melancolia {
         });
         mudancas.clear();
         meteoros.clear();
+        fendas.clear();
+        for (UUID id : rochas.keySet()) {
+            Entity e = mundo.getEntity(id);
+            if (e != null) e.discard();
+        }
+        rochas.clear();
         queimando.clear();
         for (UUID id : inimigos) {
             Entity e = mundo.getEntity(id);
