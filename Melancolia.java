@@ -18,6 +18,16 @@ import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
 
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.SubtitleS2CPacket;
+import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
 import java.util.*;
 
 /** A parte triste: cinzas, natureza morrendo, ecos e transmissões. */
@@ -25,6 +35,13 @@ final class Melancolia {
     private record Mudanca(BlockState antes, BlockState depois) {}
     private static final Map<BlockPos, Mudanca> mudancas = new LinkedHashMap<>();
     private static final List<UUID> ecos = new ArrayList<>();
+
+    private static final class Meteoro {
+        final BlockPos alvo;
+        int altura = 60;
+        Meteoro(BlockPos alvo) { this.alvo = alvo; }
+    }
+    private static final List<Meteoro> meteoros = new ArrayList<>();
 
     private static final String[] RADIO = {
         "Alô? Tem alguém aí? Nosso céu está estranho.",
@@ -52,6 +69,11 @@ final class Melancolia {
             for (ServerPlayerEntity p : mundo.getPlayers()) {
                 p.sendMessage(Text.literal("§8[rádio da outra Terra] §7§o" + fala), false);
                 p.playSound(SoundEvents.BLOCK_BELL_USE, SoundCategory.AMBIENT, 1f, 0.5f);
+                if (tempo / passo == RADIO.length) {
+                    ItemStack carta = new ItemStack(Items.PAPER);
+                    carta.setCustomName(Text.literal("§7Carta de Lia: \"nós estivemos aqui\""));
+                    p.giveItemStack(carta);
+                }
             }
         }
 
@@ -75,6 +97,8 @@ final class Melancolia {
             }
         }
 
+        fimDosTempos(mundo, tempo, total, progresso);
+
         // os ecos só olham para você; ao chegar perto, falam e viram cinza
         ecos.removeIf(id -> {
             Entity eco = mundo.getEntity(id);
@@ -90,6 +114,47 @@ final class Melancolia {
                 }
             }
             return false;
+        });
+    }
+
+    private static void fimDosTempos(ServerWorld mundo, int tempo, int total, float progresso) {
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            List<AnimalEntity> animais = mundo.getEntitiesByClass(AnimalEntity.class,
+                    p.getBoundingBox().expand(24), a -> true);
+            for (AnimalEntity a : animais) {
+                // os animais olham para o céu, na direção da outra Terra
+                a.lookAt(EntityAnchorArgumentType.EntityAnchor.EYES, a.getEyePos().add(0, 6, -7));
+                // a gravidade começa a falhar
+                if (progresso > 0.75f && tempo % 100 == 0 && mundo.random.nextInt(3) == 0)
+                    a.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 60, 0));
+            }
+            if (progresso > 0.75f && tempo % 300 == 0) {
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 160, 0));
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 30, 0));
+                p.sendMessage(Text.literal("§7§oO chão já não te segura direito."), true);
+            }
+            if (progresso > 0.5f && tempo % (int) (120 - 90 * progresso) == 0)
+                meteoros.add(new Meteoro(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 45)));
+
+            // último minuto
+            int resto = total - tempo;
+            if (resto <= 1200 && resto % 200 == 0 && resto > 0) {
+                p.networkHandler.sendPacket(new SubtitleS2CPacket(Text.literal("§7Abrace alguém.")));
+                p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal("§4" + resto / 20 + " segundos")));
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 80, 0));
+            }
+        }
+
+        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        meteoros.removeIf(m -> {
+            m.altura -= 2;
+            Vec3d v = Vec3d.ofBottomCenter(m.alvo).add(m.altura * 0.4, m.altura, 0);
+            mundo.spawnParticles(ParticleTypes.FLAME, v.x, v.y, v.z, 30, 0.4, 0.4, 0.4, 0.02);
+            mundo.spawnParticles(ParticleTypes.LARGE_SMOKE, v.x, v.y + 1, v.z, 12, 0.5, 0.5, 0.5, 0.01);
+            if (m.altura > 0) return false;
+            mundo.createExplosion(null, v.x, v.y, v.z, 3f,
+                    destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+            return true;
         });
     }
 
@@ -121,6 +186,7 @@ final class Melancolia {
                 mundo.setBlockState(pos, m.antes(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
         });
         mudancas.clear();
+        meteoros.clear();
         for (UUID id : ecos) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();
