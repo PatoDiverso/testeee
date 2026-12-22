@@ -97,7 +97,7 @@ final class Viagem {
         p.sendMessage(Text.literal("§7§oA árvore está longe. Siga o caminho."), false);
     }
 
-    private static final BlockPos MARCA = new BlockPos(0, 41, 0); // indica a versão nova da árvore
+    private static final BlockPos MARCA = new BlockPos(0, 42, 0); // indica a versão nova da árvore
 
     private static BlockState b(net.minecraft.block.Block bloco) {
         return bloco.getDefaultState();
@@ -110,22 +110,14 @@ final class Viagem {
     private static void arvore(ServerWorld a) {
         java.util.Random r = new java.util.Random(11);
         // abre a clareira onde a árvore vai crescer
-        for (BlockPos pos : BlockPos.iterate(-84, 101, -84, 84, 130, 84))
+        boolean antiga = a.getBlockState(new BlockPos(0, 41, 0)).isOf(Blocks.BEDROCK);
+        int lado = antiga ? 116 : 84, teto = antiga ? 240 : 130;
+        for (BlockPos pos : BlockPos.iterate(-lado, 101, -lado, lado, teto, lado))
             if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
         ilha(a, r);
         raizes(a, r);
         tronco(a);
-        // galhos que se dividem; cada ponta ganha uma copa
-        java.util.List<BlockPos> pontas = new java.util.ArrayList<>();
-        for (int i = 0; i < 7; i++) {
-            double ang = i * 0.8976;
-            galho(a, r, new net.minecraft.util.math.Vec3d(Math.cos(ang) * 3, 150 + i * 3, Math.sin(ang) * 3),
-                    ang, 0.55, 24, 3.2, 2, pontas);
-        }
-        galho(a, r, new net.minecraft.util.math.Vec3d(0, 168, 0), 0, 1.5, 22, 3.5, 2, pontas);
-        for (BlockPos p : pontas) copa(a, r, p, 6 + r.nextInt(4));
-        mundos(a, r, pontas);
-        for (BlockPos p : pontas) lanterna(a, r, p);
+        universos(a, r);
         anel(a, 126, 32, 0.22);
         anel(a, 148, 44, -0.18);
         for (int i = 0; i < 7; i++) {
@@ -136,7 +128,7 @@ final class Viagem {
         escada(a);
         caminho(a);
         altar(a);
-        por(a, 0, 41, 0, b(Blocks.BEDROCK));
+        por(a, 0, 42, 0, b(Blocks.BEDROCK));
     }
 
     private static void ilha(ServerWorld a, java.util.Random r) {
@@ -182,24 +174,57 @@ final class Viagem {
         }
     }
 
-    private static void galho(ServerWorld a, java.util.Random r, net.minecraft.util.math.Vec3d ini, double ang,
-                              double subida, int tam, double grossura, int nivel,
-                              java.util.List<BlockPos> pontas) {
-        net.minecraft.util.math.Vec3d p = ini;
+    /** 18 ramos, um por universo: 5 vivos e brilhantes, o resto apagado. */
+    private static void universos(ServerWorld a, java.util.Random r) {
+        net.minecraft.block.Block[] vivos = {Blocks.SEA_LANTERN, Blocks.SHROOMLIGHT, Blocks.OCHRE_FROGLIGHT,
+                Blocks.PEARLESCENT_FROGLIGHT, Blocks.VERDANT_FROGLIGHT};
+        int aceso = 0;
+        for (int i = 0; i < 18; i++) {
+            boolean vivo = i == 1 || i == 5 || i == 8 || i == 12 || i == 15;
+            net.minecraft.block.Block luz = vivo ? vivos[aceso++] : null;
+            double ang = i * Math.PI / 9;
+            net.minecraft.util.math.Vec3d base = new net.minecraft.util.math.Vec3d(
+                    Math.cos(ang) * 4, 122 + (i * 7) % 46, Math.sin(ang) * 4);
+            net.minecraft.util.math.Vec3d meio = ramo(a, base, ang, 0.6, vivo ? 34 : 24 + r.nextInt(8),
+                    vivo ? 3.4 : 2.4, luz);
+            for (int k = -1; k <= 1; k += 2) {
+                net.minecraft.util.math.Vec3d fim = ramo(a, meio, ang + k * 0.5, 0.2 + r.nextDouble() * 0.6,
+                        vivo ? 22 : 14, 1.6, luz);
+                BlockPos ponta = BlockPos.ofFloored(fim.x, fim.y, fim.z);
+                if (vivo) copa(a, r, ponta, 7);
+                if (k == 1) universo(a, ponta, vivo ? 6 : 3, luz);
+            }
+        }
+    }
+
+    private static net.minecraft.util.math.Vec3d ramo(ServerWorld a, net.minecraft.util.math.Vec3d p, double ang,
+                                                     double subida, int tam, double grossura,
+                                                     net.minecraft.block.Block luz) {
         for (int k = 0; k < tam; k++) {
-            double curva = ang + 0.25 * Math.sin(k * 0.2 + nivel);
+            double curva = ang + 0.3 * Math.sin(k * 0.22);
             double s = subida * (1 - 0.6 * k / tam);
             p = p.add(Math.cos(curva) * Math.cos(s), Math.sin(s), Math.sin(curva) * Math.cos(s));
-            bola(a, p.x, p.y, p.z, grossura * (1 - 0.5 * k / tam),
-                    b(nivel == 0 ? Blocks.STRIPPED_CHERRY_WOOD : Blocks.STRIPPED_BIRCH_WOOD));
+            double g = grossura * (1 - 0.5 * k / tam);
+            bola(a, p.x, p.y, p.z, g, b(luz == null ? (k % 5 == 0 ? Blocks.BLACKSTONE : Blocks.DARK_OAK_WOOD)
+                    : Blocks.STRIPPED_BIRCH_WOOD));
+            // veio de luz correndo por cima do ramo vivo
+            if (luz != null) por(a, p.x, p.y + g, p.z, b(luz));
         }
-        if (nivel == 0) {
-            pontas.add(BlockPos.ofFloored(p.x, p.y, p.z));
-            return;
+        return p;
+    }
+
+    /** A esfera pendurada na ponta do ramo. */
+    private static void universo(ServerWorld a, BlockPos ponta, int raio, net.minecraft.block.Block luz) {
+        BlockPos c = ponta.down(12 + raio);
+        for (int y = c.getY() + raio; y < ponta.getY(); y++) por(a, c.getX(), y, c.getZ(), b(Blocks.CHAIN));
+        for (int x = -raio; x <= raio; x++) for (int y = -raio; y <= raio; y++) for (int z = -raio; z <= raio; z++) {
+            int d = x * x + y * y + z * z;
+            if (d > raio * raio + 1) continue;
+            net.minecraft.block.Block bloco = luz == null
+                    ? ((x * 7 + y * 3 + z * 5) % 4 == 0 ? Blocks.CRACKED_DEEPSLATE_BRICKS : Blocks.BLACK_CONCRETE)
+                    : ((x + y * 2 + z) % 3 == 0 ? Blocks.WHITE_STAINED_GLASS : luz);
+            por(a, c.getX() + x, c.getY() + y, c.getZ() + z, b(bloco));
         }
-        for (int lado = -1; lado <= 1; lado += 2)
-            galho(a, r, p, ang + lado * (0.45 + r.nextDouble() * 0.3), 0.25 + r.nextDouble() * 0.6,
-                    tam * 2 / 3, grossura * 0.6, nivel - 1, pontas);
     }
 
     private static void copa(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
