@@ -1,0 +1,46 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Organizar arquivos
+        shell: python
+        run: |
+          import glob, json, os, re, shutil
+          def vai(origem, destino):
+              os.makedirs(os.path.dirname(destino), exist_ok=True)
+              shutil.copy(origem, destino)
+          J, R = 'src/main/java/', 'src/main/resources/'
+          for f in glob.glob('*.java'):
+              t = open(f, encoding='utf-8').read()
+              pacote = re.search(r'^package ([\w.]+);', t, re.M).group(1)
+              nome = re.search(r'^(?:public |final )*class (\w+)', t, re.M).group(1)
+              vai(f, J + pacote.replace('.', '/') + '/' + nome + '.java')
+          for f in glob.glob('skin_*.png'): vai(f, R + 'assets/incursao/textures/entity/' + f)
+          modelos = {'tnt': 'bomba', 'minecart': 'nave', 'netherite_axe': 'machado', 'nether_star': 'coracao'}
+          for f in glob.glob('*.json'):
+              d = json.load(open(f, encoding='utf-8'))
+              if 'schemaVersion' in d: vai(f, R + 'fabric.mod.json')
+              elif 'package' in d: vai(f, R + 'incursao.mixins.json')
+              elif 'pattern' in d: vai(f, R + 'data/incursao/recipes/' + d['result']['item'].split(':')[1] + '.json')
+              elif 'parent' in d: vai(f, R + 'assets/incursao/models/item/' + modelos[d['parent'].split('/')[-1]] + '.json')
+              elif 'item.incursao.bomba' in d:
+                  lingua = 'en_us' if d['item.incursao.bomba'] == 'Incursion Bomb' else 'pt_br'
+                  vai(f, R + 'assets/incursao/lang/' + lingua + '.json')
+              elif 'generator' in d:
+                  nomes = ['arquivo', 'espaco'] if d['type'] == 'minecraft:the_end' else ['outra_terra']
+                  for n in nomes: vai(f, R + 'data/incursao/dimension/' + n + '.json')
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod
+          path: build/libs/*.jar
