@@ -28,6 +28,10 @@ import net.minecraft.network.packet.s2c.play.TitleS2CPacket;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.mob.MobEntity;
+
 import java.util.*;
 
 /** A parte triste: cinzas, natureza morrendo, ecos e transmissões. */
@@ -42,6 +46,9 @@ final class Melancolia {
         Meteoro(BlockPos alvo) { this.alvo = alvo; }
     }
     private static final List<Meteoro> meteoros = new ArrayList<>();
+
+    private static final List<UUID> inimigos = new ArrayList<>();
+    private static boolean chefeVeio;
 
     private static final String[] RADIO = {
         "Alô? Tem alguém aí? Nosso céu está estranho.",
@@ -98,6 +105,7 @@ final class Melancolia {
         }
 
         fimDosTempos(mundo, tempo, total, progresso);
+        combate(mundo, tempo, progresso);
 
         // os ecos só olham para você; ao chegar perto, falam e viram cinza
         ecos.removeIf(id -> {
@@ -158,6 +166,44 @@ final class Melancolia {
         });
     }
 
+    /** Ondas da outra Terra: eles lutam para que o mundo deles sobreviva. */
+    private static void combate(ServerWorld mundo, int tempo, float progresso) {
+        inimigos.removeIf(id -> {
+            Entity e = mundo.getEntity(id);
+            return e != null && !e.isAlive();
+        });
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            if (p.isCreative() || p.isSpectator()) continue;
+            if (tempo % 400 == 60) {
+                p.sendMessage(Text.literal("§cEles atravessaram. Querem salvar a própria casa."), true);
+                EntityType<?>[] tipos = {EntityType.HUSK, EntityType.VINDICATOR, EntityType.PILLAGER};
+                for (int i = 0; i < 2 + (int) (3 * progresso) && inimigos.size() < 16; i++)
+                    soldado(mundo, p, tipos[mundo.random.nextInt(tipos.length)], "§cSoldado da outra Terra");
+            }
+            if (!chefeVeio && progresso > 0.6f) {
+                MobEntity chefe = soldado(mundo, p, EntityType.WITHER_SKELETON, "§4§lO Último Guardião");
+                if (chefe != null) {
+                    chefeVeio = true;
+                    chefe.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(150);
+                    chefe.setHealth(150);
+                    chefe.equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+                    chefe.equipStack(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
+                    p.sendMessage(Text.literal("§4O Último Guardião: §7\"Eu também tenho quem proteger.\""), false);
+                }
+            }
+        }
+    }
+
+    private static MobEntity soldado(ServerWorld mundo, ServerPlayerEntity p, EntityType<?> tipo, String nome) {
+        Entity e = tipo.spawn(mundo, Incursao.posicaoPerto(mundo, p.getBlockPos(), 8, 16), SpawnReason.EVENT);
+        if (!(e instanceof MobEntity mob)) return null;
+        mob.setCustomName(Text.literal(nome));
+        mob.setGlowing(true);
+        mob.setTarget(p);
+        inimigos.add(mob.getUuid());
+        return mob;
+    }
+
     private static void murchar(ServerWorld mundo, BlockPos centro) {
         if (mudancas.size() >= 20000) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
@@ -187,6 +233,12 @@ final class Melancolia {
         });
         mudancas.clear();
         meteoros.clear();
+        for (UUID id : inimigos) {
+            Entity e = mundo.getEntity(id);
+            if (e != null) e.discard();
+        }
+        inimigos.clear();
+        chefeVeio = false;
         for (UUID id : ecos) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();
