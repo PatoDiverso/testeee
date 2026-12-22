@@ -10,7 +10,8 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     private static int cena = -1;
-    private static boolean depois;
+    private static boolean depois, voltando;
+    private static int viagem = -1;
     private static int relogio;
 
     @Override
@@ -18,7 +19,8 @@ public class IncursaoClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {
-                if (p > 1.5f) cena = 0; // sinal de colisão
+                if (p >= 4) { viagem = 0; voltando = p == 5; }
+                else if (p > 1.5f) cena = 0; // sinal de colisão
                 else {
                     depois = p > 1;
                     progresso = depois ? 1 : p;
@@ -29,6 +31,7 @@ public class IncursaoClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.isPaused()) return;
             relogio++;
+            if (client.world == null || (viagem >= 0 && ++viagem > 110)) viagem = -1;
             if (client.world == null) cena = -1;
             else if (cena >= 0 && ++cena > 240) cena = -1;
         });
@@ -43,6 +46,10 @@ public class IncursaoClient implements ClientModInitializer {
 
     private static void hud(net.minecraft.client.gui.DrawContext g, float delta) {
         int w = g.getScaledWindowWidth(), h = g.getScaledWindowHeight();
+        if (viagem >= 0) {
+            nave(g, w, h, viagem + delta);
+            return;
+        }
         if (cena >= 0) {
             cutscene(g, w, h, cena + delta);
             return;
@@ -62,6 +69,23 @@ public class IncursaoClient implements ClientModInitializer {
             g.fill(0, e, e, h - e, cor);
             g.fill(w - e, e, w, h - e, cor);
         }
+    }
+
+    private static void nave(net.minecraft.client.gui.DrawContext g, int w, int h, float t) {
+        g.fill(0, 0, w, h, 0xFF03030A);
+        for (int i = 0; i < 120; i++) { // estrelas passando
+            int x = Math.floorMod((int) (i * 7919 - t * (4 + i % 9)), w), y = (i * 3571) % h;
+            g.fill(x, y, x + 3 + i % 9, y + 1, 0xFFB0B0C0);
+        }
+        int x = w / 2, y = h / 2 + (int) (Math.sin(t * 0.3) * 4);
+        g.fill(x - 40, y - 8, x + 30, y + 8, 0xFFB8C0C8);
+        g.fill(x + 30, y - 5, x + 46, y + 5, 0xFFD8DEE4);
+        g.fill(x + 8, y - 15, x + 28, y - 8, 0xFF6FD8FF);
+        g.fill(x - 32, y - 22, x - 14, y - 8, 0xFF8A2F2F);
+        g.fill(x - 32, y + 8, x - 14, y + 22, 0xFF8A2F2F);
+        g.fill(x - 56 - (int) t % 3 * 5, y - 5, x - 40, y + 5, 0xFFFF8A2A);
+        g.drawCenteredTextWithShadow(net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                voltando ? "Voltando para casa..." : "Rumo à outra Terra...", x, h - h / 6, 0xFFDDDDDD);
     }
 
     private static void cutscene(net.minecraft.client.gui.DrawContext g, int w, int h, float t) {

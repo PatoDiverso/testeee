@@ -25,6 +25,7 @@ public class IncursaoMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        Missao.registrar();
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(Incursao::encerrar);
 
