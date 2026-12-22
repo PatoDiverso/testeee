@@ -74,7 +74,7 @@ public final class Incursao {
         Melancolia.tick(mundo, tempo, total, progresso);
 
         // núcleo destruído: o mundo está salvo
-        if (mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
+        if (tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
             avisar(server, "§a§lIncursão evitada! §aA outra Terra se afastou.");
             avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
             if (mundo.getBlockState(nucleo).isAir()) mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
@@ -83,8 +83,31 @@ public final class Incursao {
             return;
         }
         if (tempo >= total) {
-            colidir(server, mundo);
+            // primeiro a cutscene (12 s), depois o desastre
+            if (tempo == total) {
+                barra.clearPlayers();
+                for (ServerPlayerEntity p : mundo.getPlayers()) {
+                    p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                            net.minecraft.entity.effect.StatusEffects.RESISTANCE, 260, 4));
+                    PacketByteBuf buf = PacketByteBufs.create();
+                    buf.writeFloat(2f);
+                    ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+                }
+            }
+            if (tempo >= total + 240) colidir(server, mundo);
             return;
+        }
+        // farol no Núcleo e distância na tela
+        if (tempo % 4 == 0) {
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                    nucleo.getX() + 0.5, nucleo.getY() + 14, nucleo.getZ() + 0.5, 20, 0.1, 7, 0.1, 0);
+        }
+        if (tempo % 20 == 0) {
+            for (ServerPlayerEntity p : mundo.getPlayers()) {
+                int d = (int) Math.sqrt(p.getBlockPos().getSquaredDistance(nucleo));
+                p.sendMessage(Text.literal("§dNúcleo a " + d + " blocos §7(X " + nucleo.getX()
+                        + " Z " + nucleo.getZ() + ")"), true);
+            }
         }
 
         if (tempo % 10 == 0) sincronizar(server, progresso);
@@ -137,7 +160,7 @@ public final class Incursao {
                 mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
                         destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
             }
-            p.damage(mundo.getDamageSources().magic(), 14f);
+            if (!p.isCreative() && !p.isSpectator()) p.kill();
         }
         encerrar(server);
     }

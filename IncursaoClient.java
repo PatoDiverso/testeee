@@ -9,19 +9,109 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
+    private static int cena = -1;
+    private static int relogio;
 
     @Override
     public void onInitializeClient() {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
-            client.execute(() -> progresso = p);
+            client.execute(() -> {
+                if (p > 1.5f) cena = 0; // sinal de colisão
+                else progresso = p;
+            });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> progresso = -1f);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.isPaused()) return;
+            relogio++;
+            if (client.world == null) cena = -1;
+            else if (cena >= 0 && ++cena > 240) cena = -1;
+        });
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register(IncursaoClient::hud);
         // o mundo fica em silêncio
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (progresso >= 0) client.getMusicTracker().stop();
         });
         // depois do céu e antes do terreno: montanhas ficam na frente do planeta
         WorldRenderEvents.AFTER_SETUP.register(ctx -> TerraNoCeu.desenhar(ctx, progresso));
+    }
+
+    private static void hud(net.minecraft.client.gui.DrawContext g, float delta) {
+        int w = g.getScaledWindowWidth(), h = g.getScaledWindowHeight();
+        if (cena >= 0) {
+            cutscene(g, w, h, cena + delta);
+            return;
+        }
+        if (progresso < 0.5f) return;
+        // bordas vermelhas que batem como um coração, cada vez mais rápido
+        float batida = (float) Math.pow(Math.abs(Math.sin(relogio * (0.05 + 0.2 * progresso))), 4);
+        int alfa = (int) ((progresso - 0.5f) * 2 * (25 + 45 * batida));
+        for (int i = 0; i < 6; i++) {
+            int e = (6 - i) * h / 40, cor = (alfa / 3) << 24 | 0x8B0000;
+            g.fill(0, 0, w, e, cor);
+            g.fill(0, h - e, w, h, cor);
+            g.fill(0, e, e, h - e, cor);
+            g.fill(w - e, e, w, h - e, cor);
+        }
+    }
+
+    private static void cutscene(net.minecraft.client.gui.DrawContext g, int w, int h, float t) {
+        g.fill(0, 0, w, h, 0xFF03030A);
+        for (int i = 0; i < 160; i++)
+            g.fill((i * 7919) % w, (i * 3571) % h, (i * 7919) % w + 1, (i * 3571) % h + 1, 0xFFB0B0C0);
+
+        int r = h / 4, cy = h / 2;
+        float k = Math.min(1f, t / 140f);
+        int afastamento = (int) (r * 0.55f + (w / 2f) * (1 - k * k));
+        int tremor = t > 90 && t < 190 ? (int) (Math.sin(t * 2.7) * (t - 90) / 12) : 0;
+
+        if (t < 160) {
+            planeta(g, w / 2 - afastamento + tremor, cy, r, 0x1F5FA8, 0x3F7D3A, 0, k);
+            planeta(g, w / 2 + afastamento - tremor, cy + tremor, r, 0x3A2630, 0x8A5A3C, 40, k);
+        }
+        if (t >= 135 && t < 200) {
+            // fogo no ponto de impacto e pedaços voando
+            float boom = t - 135;
+            for (int i = 0; i < 350; i++) {
+                double ang = i * 2.39996;
+                float vel = 0.5f + (i * 37 % 100) / 25f;
+                int x = w / 2 + (int) (Math.cos(ang) * vel * boom * 1.6f);
+                int y = cy + (int) (Math.sin(ang) * vel * boom);
+                int s = 1 + i % 4;
+                g.fill(x, y, x + s, y + s, i % 3 == 0 ? 0xFFFFE08A : i % 3 == 1 ? 0xFFFF5A1F : 0xFF5C4B3C);
+            }
+        }
+        if (t >= 140 && t < 190) {
+            float f = t < 155 ? (t - 140) / 15f : (190 - t) / 35f;
+            g.fill(0, 0, w, h, (int) (255 * Math.max(0, Math.min(1, f))) << 24 | 0xFFFFFF);
+        }
+        if (t >= 200) g.fill(0, 0, w, h, 0xFF000000);
+
+        g.fill(0, 0, w, h / 10, 0xFF000000);
+        g.fill(0, h - h / 10, w, h, 0xFF000000);
+        String frase = t < 70 ? "Dois mundos. Um só lugar."
+                : t < 135 ? "Bilhões de pessoas olham para cima."
+                : t >= 205 ? "Nós estivemos aqui." : "";
+        g.drawCenteredTextWithShadow(net.minecraft.client.MinecraftClient.getInstance().textRenderer,
+                frase, w / 2, h - h / 7, 0xFFDDDDDD);
+    }
+
+    private static void planeta(net.minecraft.client.gui.DrawContext g, int cx, int cy, int r,
+                                int mar, int terra, int semente, float dano) {
+        int c = Math.max(3, r / 22);
+        for (int y = -r; y < r; y += c) {
+            for (int x = -r; x < r; x += c) {
+                if (x * x + y * y > r * r) continue;
+                double u = (x + semente) * 6.0 / r, v = y * 6.0 / r;
+                boolean continente = Math.sin(u) + Math.sin(v * 1.3 + u * 0.5) + Math.sin((u - v) * 0.8) > 0.6;
+                int cor = continente ? terra : mar;
+                if (Math.abs(Math.sin(u * 1.7 + Math.sin(v * 2))) < 0.18 * dano * dano) cor = 0xFF6A1F;
+                float luz = 1f - 0.7f * ((x + r * 0.4f) * (x + r * 0.4f) + (y + r * 0.4f) * (y + r * 0.4f)) / (3f * r * r);
+                int rgb = (int) ((cor >> 16 & 255) * luz) << 16 | (int) ((cor >> 8 & 255) * luz) << 8
+                        | (int) ((cor & 255) * luz);
+                g.fill(cx + x, cy + y, cx + x + c, cy + y + c, 0xFF000000 | rgb);
+            }
+        }
     }
 }
