@@ -5,6 +5,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Organizar arquivos
+        run: |
+          P=src/main/java/com/exemplo/incursao
+          mkdir -p $P/client $P/mixin src/main/resources
+          mv Incursao.java IncursaoMod.java Melancolia.java $P/
+          mv IncursaoClient.java TerraNoCeu.java $P/client/
+          mv CeuMixin.java $P/mixin/
+          mv fabric.mod.json incursao.mixins.json src/main/resources/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
