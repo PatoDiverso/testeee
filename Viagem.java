@@ -41,6 +41,14 @@ final class Viagem {
     static void registrar() {
         machado = item("machado");
         coracao = item("coracao");
+        // nas abas do criativo, para aparecerem também no JEI
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(net.minecraft.item.ItemGroups.TOOLS)
+                .register(aba -> {
+                    aba.add(IncursaoMod.BOMBA);
+                    aba.add(IncursaoMod.NAVE);
+                    aba.add(machado);
+                    aba.add(coracao);
+                });
         UseItemCallback.EVENT.register((player, world, hand) -> {
             ItemStack s = player.getStackInHand(hand);
             if (world.isClient || !s.isOf(machado) || !(player instanceof ServerPlayerEntity p))
