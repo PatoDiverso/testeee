@@ -50,6 +50,8 @@ final class Melancolia {
     private static final List<UUID> inimigos = new ArrayList<>();
     private static boolean chefeVeio;
 
+    private static final Map<BlockPos, Integer> queimando = new HashMap<>();
+
     private static final String[] RADIO = {
         "Alô? Tem alguém aí? Nosso céu está estranho.",
         "Disseram na TV para ficarmos em casa. Depois a TV parou.",
@@ -89,7 +91,7 @@ final class Melancolia {
                 mundo.spawnParticles(ParticleTypes.WHITE_ASH, p.getX(), p.getY() + 4, p.getZ(),
                         40 + (int) (160 * progresso), 12, 5, 12, 0.01);
             }
-            for (int i = 0; i < 2 + (int) (20 * progresso); i++) murchar(mundo, p.getBlockPos());
+            for (int i = 0; i < 20 + (int) (60 * progresso); i++) murchar(mundo, p.getBlockPos());
 
             if (tempo % 400 == 100 && ecos.size() < 6) {
                 BlockPos pos = Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 18);
@@ -106,6 +108,7 @@ final class Melancolia {
 
         fimDosTempos(mundo, tempo, total, progresso);
         combate(mundo, tempo, progresso);
+        queimar(mundo, tempo);
 
         // os ecos só olham para você; ao chegar perto, falam e viram cinza
         ecos.removeIf(id -> {
@@ -141,8 +144,10 @@ final class Melancolia {
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 30, 0));
                 p.sendMessage(Text.literal("§7§oO chão já não te segura direito."), true);
             }
-            if (progresso > 0.5f && tempo % (int) (120 - 90 * progresso) == 0)
-                meteoros.add(new Meteoro(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 45)));
+            if (progresso > 0.15f && tempo % (int) (50 - 35 * progresso) == 0) {
+                for (int i = 0; i < 1 + (int) (3 * progresso) && meteoros.size() < 40; i++)
+                    meteoros.add(new Meteoro(Incursao.posicaoPerto(mundo, p.getBlockPos(), 8, 48)));
+            }
 
             // último minuto
             int resto = total - tempo;
@@ -204,8 +209,25 @@ final class Melancolia {
         return mob;
     }
 
+    private static void queimar(ServerWorld mundo, int tempo) {
+        queimando.entrySet().removeIf(folha -> {
+            BlockPos pos = folha.getKey();
+            if (!mundo.getBlockState(pos).isIn(BlockTags.LEAVES)) return true;
+            if (tempo % 4 == 0) {
+                mundo.spawnParticles(ParticleTypes.FLAME, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
+                        4, 0.4, 0.4, 0.4, 0.01);
+                mundo.spawnParticles(ParticleTypes.SMOKE, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5,
+                        2, 0.3, 0.3, 0.3, 0.01);
+            }
+            folha.setValue(folha.getValue() - 1);
+            if (folha.getValue() > 0) return false;
+            trocar(mundo, pos, Blocks.AIR.getDefaultState());
+            return true;
+        });
+    }
+
     private static void murchar(ServerWorld mundo, BlockPos centro) {
-        if (mudancas.size() >= 20000) return;
+        if (mudancas.size() >= 60000) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
                 centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32)));
         BlockState emCima = mundo.getBlockState(topo);
@@ -215,7 +237,8 @@ final class Melancolia {
         BlockPos chao = topo.down();
         BlockState estado = mundo.getBlockState(chao);
         if (estado.isOf(Blocks.GRASS_BLOCK)) trocar(mundo, chao, Blocks.COARSE_DIRT.getDefaultState());
-        else if (estado.isIn(BlockTags.LEAVES)) trocar(mundo, chao, Blocks.AIR.getDefaultState());
+        else if (estado.isIn(BlockTags.LEAVES) && queimando.size() < 300)
+            queimando.putIfAbsent(chao.toImmutable(), 20 + mundo.random.nextInt(40));
     }
 
     private static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
@@ -233,6 +256,7 @@ final class Melancolia {
         });
         mudancas.clear();
         meteoros.clear();
+        queimando.clear();
         for (UUID id : inimigos) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();
