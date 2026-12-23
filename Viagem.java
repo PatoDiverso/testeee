@@ -90,6 +90,7 @@ final class Viagem {
                         p.getX(), p.getY() + 8, p.getZ(), 12, 14, 4, 14, 0);
                 a.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
                         p.getX(), p.getY() + 6, p.getZ(), 4, 18, 8, 18, 0.005);
+                if (server.getTicks() % 4 == 0) nevoa(a, p);
             }
         });
         // morrer não serve de fuga para quem ficou preso
@@ -104,6 +105,19 @@ final class Viagem {
         });
     }
 
+    /** Nuvens azuis, verdes e escuras em volta da árvore, visíveis de longe. */
+    private static void nevoa(ServerWorld a, ServerPlayerEntity p) {
+        float[][] cores = {{0.35f, 0.75f, 0.95f}, {0.3f, 0.8f, 0.5f}, {0.03f, 0.08f, 0.1f}};
+        for (int n = 0; n < 24; n++) {
+            float[] cor = cores[n % 3];
+            double g = a.random.nextDouble() * Math.PI * 2, d = 35 + a.random.nextInt(45);
+            double y = n % 3 == 0 ? 160 + a.random.nextInt(65) : 101 + a.random.nextInt(35);
+            a.spawnParticles(p, new net.minecraft.particle.DustParticleEffect(
+                            new org.joml.Vector3f(cor[0], cor[1], cor[2]), 4f), true,
+                    Math.cos(g) * d, y, Math.sin(g) * d, 6, 4, 2.5, 4, 0);
+        }
+    }
+
     private static void irAoArquivo(ServerPlayerEntity p) {
         ServerWorld a = p.server.getWorld(ARQUIVO);
         a.getChunk(0, 0);
@@ -112,7 +126,7 @@ final class Viagem {
         p.sendMessage(Text.literal("§7§oA árvore está longe. Siga o caminho."), false);
     }
 
-    private static final BlockPos MARCA = new BlockPos(0, 43, 0); // indica a versão nova da árvore
+    private static final BlockPos MARCA = new BlockPos(0, 42, 0); // indica a versão nova da árvore
 
     private static BlockState b(net.minecraft.block.Block bloco) {
         return bloco.getDefaultState();
@@ -205,7 +219,7 @@ final class Viagem {
         universos(a, r);
         caminho(a);
         altar(a);
-        por(a, 0, 43, 0, b(Blocks.BEDROCK));
+        por(a, 0, 42, 0, b(Blocks.BEDROCK));
     }
 
     private static void solo(ServerWorld a, java.util.Random r) {
@@ -225,11 +239,11 @@ final class Viagem {
             for (int i = 0; i < 5; i++) {
                 double g = i * 1.2566 + f * 4.2;
                 double x = Math.cos(g) * afasta, z = Math.sin(g) * afasta;
-                bola(a, x, y, z, grosso, b(y % 11 < 2 ? Blocks.STRIPPED_CHERRY_WOOD : Blocks.STRIPPED_BIRCH_WOOD));
+                bola(a, x, y, z, grosso, b(y % 11 < 3 ? Blocks.LIME_CONCRETE : Blocks.VERDANT_FROGLIGHT));
                 // veio de luz no lado de fora de cada tronco
-                por(a, x + Math.cos(g) * grosso, y, z + Math.sin(g) * grosso, b(Blocks.OCHRE_FROGLIGHT));
+                por(a, x + Math.cos(g) * grosso, y, z + Math.sin(g) * grosso, b(Blocks.SEA_LANTERN));
             }
-            bola(a, 0, y, 0, 2.5, b(Blocks.SHROOMLIGHT));
+            bola(a, 0, y, 0, 2.5, b(Blocks.VERDANT_FROGLIGHT));
         }
     }
 
@@ -241,7 +255,7 @@ final class Viagem {
                 double f = k / (double) tam, c = ang + 0.35 * Math.sin(k * 0.16 + fase);
                 double y = 101 + 14 * Math.pow(Math.max(0, 0.45 - f), 1.3) * 2.2 + 3 * Math.abs(Math.sin(k * 0.22 + fase)) * (1 - f);
                 bola(a, Math.cos(c) * k, y, Math.sin(c) * k, 2.8 * (1 - f) + 0.6,
-                        b(i % 3 == 0 ? Blocks.STRIPPED_BIRCH_WOOD : Blocks.DARK_OAK_WOOD));
+                        b(i % 3 == 0 ? Blocks.DARK_PRISMARINE : Blocks.GREEN_CONCRETE));
             }
         }
     }
@@ -255,7 +269,7 @@ final class Viagem {
             // galho do topo do tronco até o tufo
             for (int k = 0; k <= 50; k++) {
                 double f = k / 50.0;
-                if (i % 3 == 0) bola(a, x * f, 170 + (y - 170) * Math.sqrt(f), z * f, 2.2 - 1.7 * f, b(Blocks.STRIPPED_BIRCH_WOOD));
+                if (i % 3 == 0) bola(a, x * f, 170 + (y - 170) * Math.sqrt(f), z * f, 2.2 - 1.7 * f, b(Blocks.DARK_PRISMARINE));
             }
             tufo(a, r, BlockPos.ofFloored(x, y, z), 8 + r.nextInt(4));
         }
@@ -265,44 +279,31 @@ final class Viagem {
 
     private static void tufo(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
         BlockState rosa = Blocks.CHERRY_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
-        BlockState lilas = b(Blocks.PURPLE_STAINED_GLASS), branco = b(Blocks.WHITE_STAINED_GLASS);
-        BlockState base = r.nextInt(5) < 3 ? rosa : r.nextBoolean() ? lilas : branco;
+        BlockState[] azuis = {b(Blocks.PACKED_ICE), b(Blocks.LIGHT_BLUE_STAINED_GLASS), b(Blocks.LIGHT_BLUE_WOOL)};
+        boolean tufoRosa = r.nextInt(7) == 0;
+        BlockState azul = azuis[r.nextInt(azuis.length)];
         for (int x = -raio; x <= raio; x++) for (int y = -raio; y <= raio; y++) for (int z = -raio; z <= raio; z++) {
             double d = Math.sqrt(x * x + y * y * 2.2 + z * z) / raio;
             if (d > 1 || r.nextInt(100) > (d > 0.65 ? 48 : 9)) continue;
             soAr(a, c.getX() + x, c.getY() + y, c.getZ() + z,
-                    r.nextInt(28) == 0 ? b(Blocks.PEARLESCENT_FROGLIGHT) : base);
+                    r.nextInt(28) == 0 ? b(Blocks.SEA_LANTERN) : tufoRosa || r.nextInt(12) == 0 ? rosa : azul);
         }
     }
 
-    /** 18 ramos: 5 vivos, com um universo aceso na ponta, e 13 secos e retorcidos. */
+    /** Galhos secos e retorcidos ao redor do tronco. */
     private static void universos(ServerWorld a, java.util.Random r) {
-        net.minecraft.block.Block[] luzes = {Blocks.SEA_LANTERN, Blocks.SHROOMLIGHT, Blocks.OCHRE_FROGLIGHT,
-                Blocks.PEARLESCENT_FROGLIGHT, Blocks.VERDANT_FROGLIGHT};
-        int vivo = 0;
         for (int i = 0; i < 18; i++) {
-            boolean aceso = i == 1 || i == 5 || i == 8 || i == 12 || i == 15;
+            if (i == 1 || i == 5 || i == 8 || i == 12 || i == 15) continue;
             double ang = i * Math.PI / 9 + 0.17, fase = r.nextDouble() * 6;
-            int tam = aceso ? 52 : 30 + r.nextInt(14), alto = 128 + (i * 11) % 30;
-            double x = 0, y = alto, z = 0;
+            int tam = 30 + r.nextInt(14), alto = 128 + (i * 11) % 30;
             for (int k = 6; k < tam; k++) {
                 double f = k / (double) tam, c = ang + 0.28 * Math.sin(k * 0.19 + fase);
-                x = Math.cos(c) * k;
-                z = Math.sin(c) * k;
-                y = alto + (aceso ? 18 * Math.sin(f * 2.4) : 10 * f + 4 * Math.sin(k * 0.3 + fase));
-                double g = (aceso ? 3.4 : 1.7) * (1 - f) + 0.6;
-                bola(a, x, y, z, g, b(aceso ? Blocks.STRIPPED_BIRCH_WOOD : Blocks.BLACKSTONE));
-                if (aceso) por(a, x, y + g, z, b(luzes[vivo]));
-                else if (k % 9 == 0) // gravetos mortos
-                    for (int s = 1; s < 7; s++) soAr(a, x + s * Math.cos(c + 1.6), y - s * 0.7, z + s * Math.sin(c + 1.6), b(Blocks.DARK_OAK_WOOD));
-            }
-            if (aceso) {
-                bola(a, x, y, z, 5, b(luzes[vivo]));
-                for (int k = 0; k < 260; k++) { // halo ao redor do universo
-                    double u = k * 2.39996, v = 1 - (k + 0.5) / 130, s = Math.sqrt(1 - v * v);
-                    soAr(a, x + Math.cos(u) * s * 8, y + v * 8, z + Math.sin(u) * s * 8, b(Blocks.WHITE_STAINED_GLASS));
-                }
-                vivo++;
+                double x = Math.cos(c) * k, z = Math.sin(c) * k;
+                double y = alto + 10 * f + 4 * Math.sin(k * 0.3 + fase);
+                bola(a, x, y, z, 1.7 * (1 - f) + 0.6, b(Blocks.GREEN_CONCRETE));
+                if (k % 9 == 0)
+                    for (int n = 1; n < 7; n++)
+                        soAr(a, x + n * Math.cos(c + 1.6), y - n * 0.7, z + n * Math.sin(c + 1.6), b(Blocks.GREEN_CONCRETE));
             }
         }
     }
