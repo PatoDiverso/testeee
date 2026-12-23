@@ -63,6 +63,10 @@ jobs:
           json.dump(ceu, open(R + 'data/incursao/worldgen/biome/firmamento.json', 'w'))
           infinita['generator']['settings'].update(biome='incursao:firmamento', features=False)
           json.dump(infinita, open(R + 'data/incursao/dimension/arquivo.json', 'w'))
+          # modelos 3D (vêm por último para substituir os antigos)
+          for n in ['machado', 'nave']:
+              if os.path.exists('modelo_' + n + '.json'):
+                  vai('modelo_' + n + '.json', R + 'assets/incursao/models/item/' + n + '.json')
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with:
