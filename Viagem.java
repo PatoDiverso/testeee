@@ -66,6 +66,21 @@ final class Viagem {
             if (!player.getInventory().contains(c)) player.giveItemStack(c);
             return ActionResult.SUCCESS;
         });
+        // o ermo infinito e sua tempestade
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+            ServerWorld a = server.getWorld(ARQUIVO);
+            if (a == null) return;
+            for (ServerPlayerEntity p : a.getPlayers()) {
+                povoar(a, p);
+                if (a.random.nextInt(160) != 0) continue;
+                net.minecraft.entity.LightningEntity raio = net.minecraft.entity.EntityType.LIGHTNING_BOLT.create(a);
+                if (raio == null) continue;
+                double g = a.random.nextDouble() * Math.PI * 2;
+                raio.refreshPositionAfterTeleport(p.getX() + Math.cos(g) * 70, 101, p.getZ() + Math.sin(g) * 70);
+                raio.setCosmetic(true);
+                a.spawnEntity(raio);
+            }
+        });
         // pétalas e poeira de luz no ar
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
             ServerWorld a = server.getWorld(ARQUIVO);
@@ -105,6 +120,78 @@ final class Viagem {
 
     private static void por(ServerWorld a, double x, double y, double z, BlockState s) {
         a.setBlockState(BlockPos.ofFloored(x, y, z), s, 18);
+    }
+
+    /** Povoa o ermo infinito conforme o jogador anda: no máximo 2 pedaços por tick. */
+    private static void povoar(ServerWorld a, ServerPlayerEntity p) {
+        int px = p.getBlockX() >> 4, pz = p.getBlockZ() >> 4, feitos = 0;
+        for (int anel = 0; anel <= 7; anel++)
+            for (int dx = -anel; dx <= anel; dx++) for (int dz = -anel; dz <= anel; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) != anel) continue;
+                int cx = px + dx, cz = pz + dz;
+                if (!a.isChunkLoaded(cx, cz)) continue;
+                BlockPos marca = new BlockPos(cx * 16, 1, cz * 16); // lembra o que já foi feito
+                if (a.getBlockState(marca).isOf(Blocks.BEDROCK)) continue;
+                a.setBlockState(marca, b(Blocks.BEDROCK), 18);
+                decorar(a, cx * 16, cz * 16, new java.util.Random(cx * 341873128712L + cz * 132897987541L));
+                if (++feitos >= 2) return;
+            }
+    }
+
+    private static void noChao(ServerWorld a, int x, int y, int z, BlockState s) {
+        // não mexe na clareira da árvore nem no caminho
+        if (x * x + z * z < 66 * 66 || (Math.abs(x) < 7 && z > 0 && z < 190)) return;
+        por(a, x, y, z, s);
+    }
+
+    private static void decorar(ServerWorld a, int ox, int oz, java.util.Random r) {
+        for (int i = 0; i < 4; i++) { // manchas de terra rachada
+            int x = ox + r.nextInt(16), z = oz + r.nextInt(16), raio = 2 + r.nextInt(3);
+            for (int dx = -raio; dx <= raio; dx++) for (int dz = -raio; dz <= raio; dz++)
+                if (dx * dx + dz * dz <= raio * raio && r.nextInt(5) > 0)
+                    noChao(a, x + dx, 100, z + dz, b(r.nextInt(3) == 0 ? Blocks.PACKED_MUD : Blocks.COARSE_DIRT));
+        }
+        for (int i = 0; i < 45; i++) { // capim alto e galhos secos
+            int x = ox + r.nextInt(16), z = oz + r.nextInt(16);
+            noChao(a, x, 101, z, b(r.nextInt(3) == 0 ? Blocks.DEAD_BUSH : Blocks.GRASS));
+        }
+        for (int i = 0, n = 3 + r.nextInt(5); i < n; i++) arbusto(a, ox + r.nextInt(16), oz + r.nextInt(16), r);
+        int sorte = r.nextInt(30), x = ox + 8, z = oz + 8;
+        if (sorte < 3) { // colunas quebradas
+            for (int c = 0; c < 5; c++)
+                for (int y = 101, topo = 102 + r.nextInt(7); y < topo; y++)
+                    noChao(a, x - 6 + c * 3, y, z, b(r.nextInt(3) == 0 ? Blocks.CRACKED_STONE_BRICKS : Blocks.STONE_BRICKS));
+        } else if (sorte == 3) { // casco de um barco encalhado
+            for (int k = -7; k <= 7; k++) {
+                int larg = 4 - Math.abs(k) / 2;
+                for (int w = -larg; w <= larg; w++) {
+                    int alto = Math.abs(w) == larg ? 3 + r.nextInt(2) : 1;
+                    for (int y = 0; y < alto; y++) noChao(a, x + k, 100 + y + (k + 7) / 5, z + w, b(Blocks.SPRUCE_PLANKS));
+                }
+            }
+            for (int y = 101; y < 111; y++) noChao(a, x, y, z, b(Blocks.STRIPPED_SPRUCE_LOG));
+        } else if (sorte == 4) { // arco que não leva a lugar nenhum
+            for (int k = 0; k <= 40; k++) {
+                double g = Math.PI * k / 40;
+                noChao(a, x + (int) Math.round(Math.cos(g) * 6), 101 + (int) Math.round(Math.sin(g) * 9), z,
+                        b(Blocks.MOSSY_STONE_BRICKS));
+            }
+        } else if (sorte == 5) { // um mundo caído, meio enterrado
+            for (int dx = -5; dx <= 5; dx++) for (int y = -3; y <= 5; y++) for (int dz = -5; dz <= 5; dz++)
+                if (dx * dx + y * y + dz * dz <= 26)
+                    noChao(a, x + dx, 101 + y, z + dz, b(r.nextInt(12) == 0 ? Blocks.CRYING_OBSIDIAN
+                            : Blocks.CRACKED_DEEPSLATE_TILES));
+        }
+    }
+
+    private static void arbusto(ServerWorld a, int cx, int cz, java.util.Random r) {
+        net.minecraft.block.Block[] tipos = {Blocks.OAK_LEAVES, Blocks.AZALEA_LEAVES, Blocks.ACACIA_LEAVES, Blocks.MANGROVE_ROOTS};
+        net.minecraft.block.Block tipo = tipos[r.nextInt(tipos.length)];
+        BlockState s = tipo.getDefaultState();
+        if (tipo != Blocks.MANGROVE_ROOTS) s = s.with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
+        int raio = 1 + r.nextInt(3);
+        for (int x = -raio; x <= raio; x++) for (int y = 0; y <= raio; y++) for (int z = -raio; z <= raio; z++)
+            if (x * x + y * y * 2 + z * z <= raio * raio && r.nextInt(5) > 0) noChao(a, cx + x, 101 + y, cz + z, s);
     }
 
     private static void arvore(ServerWorld a) {

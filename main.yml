@@ -56,8 +56,8 @@ jobs:
           json.dump(faixas, open(R + 'assets/incursao/sounds.json', 'w'))
           # céu próprio da árvore: violeta quase preto
           ceu = {'has_precipitation': False, 'temperature': 0.5, 'downfall': 0.5,
-                 'effects': {'sky_color': 1313850, 'fog_color': 6963376, 'water_color': 8034559,
-                             'water_fog_color': 1968704, 'grass_color': 4873820, 'foliage_color': 4873820},
+                 'effects': {'sky_color': 6051690, 'fog_color': 12890330, 'water_color': 8034559,
+                             'water_fog_color': 1968704, 'grass_color': 11049562, 'foliage_color': 9140298},
                  'spawners': {}, 'spawn_costs': {}, 'carvers': {}, 'features': []}
           os.makedirs(R + 'data/incursao/worldgen/biome', exist_ok=True)
           json.dump(ceu, open(R + 'data/incursao/worldgen/biome/firmamento.json', 'w'))
