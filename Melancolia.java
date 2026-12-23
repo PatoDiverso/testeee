@@ -91,6 +91,12 @@ final class Melancolia {
             }
         }
 
+        // aos 80% a água envenena: meio coração a cada meio segundo
+        if (tempo == total * 4 / 5) for (ServerPlayerEntity p : mundo.getPlayers())
+            p.sendMessage(Text.literal("§2§oA água mudou. Não entre nela."), false);
+        if (progresso >= 0.8f && tempo % 10 == 0) for (ServerPlayerEntity p : mundo.getPlayers())
+            if (p.isTouchingWater()) p.damage(mundo.getDamageSources().magic(), 1f);
+
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             if (tempo % 5 == 0) {
                 mundo.spawnParticles(ParticleTypes.WHITE_ASH, p.getX(), p.getY() + 4, p.getZ(),
