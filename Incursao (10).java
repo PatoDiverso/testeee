@@ -39,8 +39,11 @@ public final class Incursao {
 
     public static boolean iniciar(MinecraftServer server, int segundos) {
         ServerWorld mundo = server.getOverworld();
-        if (ativa || mundo.getPlayers().isEmpty()) return false;
-        if (depois > 0) encerrar(server);
+        if (ativa || mundo.getPlayers().isEmpty() || Ruina.restaurando()) return false;
+        if (depois > 0) {
+            encerrar(server);
+            if (Ruina.restaurando()) return false; // espera o mundo voltar
+        }
         ServerPlayerEntity alvo = mundo.getPlayers().get(mundo.random.nextInt(mundo.getPlayers().size()));
 
         nucleo = null;
@@ -75,6 +78,7 @@ public final class Incursao {
         tempo++;
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
+        Ruina.nivel(server, progresso >= 0.75f ? 3 : progresso >= 0.45f ? 2 : progresso >= 0.15f ? 1 : 0);
 
         // núcleo destruído: o mundo está salvo
         if (nucleo != null && tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
@@ -188,6 +192,7 @@ public final class Incursao {
             }
             Viagem.exilarNoEspaco(p);
         }
+        Ruina.nivel(server, 3);
         ativa = false;
         if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
         barra.clearPlayers();
@@ -242,6 +247,7 @@ public final class Incursao {
         invasores.clear();
         Missao.encerrar(server);
         Melancolia.encerrar(mundo);
+        Ruina.restaurar(server); // aos poucos, com o mesmo orçamento
         mundo.setWeather(6000, 0, false, false);
         sincronizar(server, -1f);
     }

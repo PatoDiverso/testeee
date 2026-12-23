@@ -40,6 +40,7 @@ public class IncursaoMod implements ModInitializer {
         Missao.registrar();
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);
         Salvar.registrar(); // salva em vez de apagar ao sair
+        Ruina.registrar();
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> dispatcher.register(
             literal("incursao").requires(s -> s.hasPermissionLevel(2))
@@ -57,7 +58,7 @@ public class IncursaoMod implements ModInitializer {
 
     private static int iniciar(ServerCommandSource source, int segundos) {
         if (Incursao.iniciar(source.getServer(), segundos)) return 1;
-        source.sendError(Text.literal("Já há uma incursão ativa, ou não há jogadores no Overworld."));
+        source.sendError(Text.literal("Há uma incursão ativa, o mundo ainda está sendo restaurado, ou não há jogadores no Overworld."));
         return 0;
     }
 }
