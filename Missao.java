@@ -40,21 +40,42 @@ public final class Missao {
 
     private static final ArrayDeque<BlockPos> ruinas = new ArrayDeque<>();
 
+    private static void preparar(ServerWorld la) {
+        la.getChunk(naveAqui);
+        naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, naveAqui);
+        for (int i = 0; i < 35; i++) cratera(la, naveLa);
+        construir(la, naveLa, antesLa);
+        prepararRuinas(naveLa);
+    }
+
+    private static void cratera(ServerWorld la, BlockPos centro) {
+        BlockPos c = Incursao.posicaoPerto(la, centro, 14, 90).down();
+        int r = 3 + la.random.nextInt(5);
+        for (BlockPos pos : BlockPos.iterate(c.add(-r, -r, -r), c.add(r, r + 3, r))) {
+            double d = Math.sqrt(pos.getSquaredDistance(c));
+            if (d <= r) la.setBlockState(pos, Blocks.AIR.getDefaultState(), 18);
+            else if (d <= r + 1.5 && pos.getY() < c.getY() && !la.getBlockState(pos).isAir())
+                la.setBlockState(pos, la.random.nextInt(5) == 0 ? Blocks.MAGMA_BLOCK.getDefaultState()
+                        : Blocks.BLACKSTONE.getDefaultState(), 18);
+        }
+    }
+
     /** Fila de colunas a destruir, das mais próximas para as mais distantes. */
     private static void prepararRuinas(BlockPos centro) {
         ruinas.clear();
         List<BlockPos> lista = new ArrayList<>();
-        for (int x = -64; x <= 64; x++) for (int z = -64; z <= 64; z++)
-            if (x * x + z * z <= 4096 && x * x + z * z > 30) lista.add(centro.add(x, 0, z));
+        for (int x = -64; x <= 96; x++) for (int z = -96; z <= 96; z++)
+            if (x * x + z * z <= 9216 && x * x + z * z > 30) lista.add(centro.add(x, 0, z));
         lista.sort(Comparator.comparingDouble(p -> p.getSquaredDistance(centro)));
         ruinas.addAll(lista);
     }
 
     private static void arruinar(ServerWorld la) {
-        for (int i = 0; i < 800 && !ruinas.isEmpty(); i++) {
+        for (int i = 0; i < 350 && !ruinas.isEmpty(); i++) {
             BlockPos topo = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ruinas.poll()).down();
             while (la.getBlockState(topo).isIn(net.minecraft.registry.tag.BlockTags.LEAVES)
-                    || la.getBlockState(topo).isAir() && topo.getY() > 62) {
+                    || la.getBlockState(topo).isAir() && topo.getY() > 62
+                    || la.getBlockState(topo).isIn(net.minecraft.registry.tag.BlockTags.LOGS) && la.random.nextInt(4) != 0) {
                 la.setBlockState(topo, Blocks.AIR.getDefaultState(), 18);
                 topo = topo.down();
             }
@@ -113,6 +134,8 @@ public final class Missao {
 
     private static void decolar(ServerPlayerEntity p, boolean voltando) {
         viagens.put(p.getUuid(), 100);
+        // a outra Terra é destruída enquanto a nave voa
+        if (!voltando && naveLa == null) preparar(p.server.getWorld(OUTRA));
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 4));
         PacketByteBuf buf = PacketByteBufs.create();
         buf.writeFloat(voltando ? 5f : 4f);
@@ -140,13 +163,9 @@ public final class Missao {
                 if (plantada) Incursao.plantarBomba(server, p);
                 continue;
             }
-            if (naveLa == null) {
-                la.getChunk(naveAqui);
-                naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, naveAqui);
-                construir(la, naveLa, antesLa);
-            }
+            if (naveLa == null) preparar(la);
+            while (!ruinas.isEmpty()) arruinar(la); // nada intacto na chegada
             p.teleport(la, naveLa.getX() + 1.5, naveLa.getY(), naveLa.getZ() + 0.5, p.getYaw(), 0);
-            prepararRuinas(naveLa);
             guardar(la, p);
         }
         if (relogio % 20 == 0) { // o console volta se for destruído
