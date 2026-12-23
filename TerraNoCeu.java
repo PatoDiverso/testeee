@@ -10,6 +10,7 @@ import org.joml.Vector3f;
 final class TerraNoCeu {
     private static final Vector3f SOL = new Vector3f(0.85f, -0.15f, 0.5f).normalize();
     private static float suave = 0;
+    private static float fim = 0; // 0 longe, 1 quase encostando
 
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         if (progresso < 0) { suave = 0; return; }
@@ -17,8 +18,13 @@ final class TerraNoCeu {
         float dano = minha ? 0 : suave;
         float t = (ctx.world().getTime() % 240000) + ctx.tickDelta();
         Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
-        Vector3f centro = new Vector3f(0, 0.65f, -0.76f).normalize().mul(100);
+        // nos últimos 12% da contagem o planeta desce sobre o mundo
+        float q = Math.max(0, Math.min(1, ((minha ? progresso : suave) - 0.87f) / 0.12f));
+        fim = q * q * (3 - 2 * q);
+        Vector3f centro = new Vector3f(0, 0.65f + 0.35f * fim, -0.76f * (1 - fim)).normalize().mul(100);
         float raio = minha ? 34 + 22 * suave : 8 + 46 * suave;
+        raio += (106 - raio) * fim;
+        if (fim > 0) centro.x += (float) Math.sin(t * 2.1f) * 0.6f * fim; // o céu treme
 
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
         RenderSystem.disableDepthTest();
@@ -30,7 +36,8 @@ final class TerraNoCeu {
         BufferBuilder b = tess.getBuffer();
         b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
 
-        float giro = t * 0.0006f;
+        // a face do planeta vai se alinhando, virada para baixo
+        float giro = (float) Math.IEEEremainder(t * 0.0006f, Math.PI * 2) * (1 - fim);
         cubo(b, m, centro, raio * 0.8f, giro, false, dano, minha);
         cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
         if (!minha) destrocos(b, m, centro, raio, t);
@@ -51,9 +58,9 @@ final class TerraNoCeu {
         Vector3f p = new Vector3f(), n = new Vector3f();
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, lado = face % 2 * 2 - 1;
-            n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(0.45f).rotateZ(0.35f);
+            n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim));
             if (p.set(n).mul(r).add(c).dot(n) >= 0) continue; // face escondida
-            float luz = 0.3f + 0.7f * Math.max(0, n.dot(SOL));
+            float luz = Math.max(0.8f * fim, 0.3f + 0.7f * Math.max(0, n.dot(SOL)));
             for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
                 p.setComponent(eixo, lado);
                 p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / N - 1);
@@ -86,7 +93,7 @@ final class TerraNoCeu {
                     p.setComponent(eixo, lado);
                     p.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / N - 1);
                     p.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / N - 1);
-                    p.rotateY(giro).rotateX(0.45f).rotateZ(0.35f).mul(r).add(c);
+                    p.rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim)).mul(r).add(c);
                     ponto(b, m, p.x, p.y, p.z, cor, Math.min(1, brilho), alfa);
                 }
             }
@@ -112,6 +119,10 @@ final class TerraNoCeu {
     }
 
     private static void ponto(BufferBuilder b, Matrix4f m, float x, float y, float z, int cor, float luz, float alfa) {
+        float k = 0.55f * fim;
+        cor = (int) ((cor >> 16 & 255) * (1 - k) + 150 * k) << 16
+                | (int) ((cor >> 8 & 255) * (1 - k) + 40 * k) << 8
+                | (int) ((cor & 255) * (1 - k) + 55 * k);
         b.vertex(m, x, y, z).color((int) ((cor >> 16 & 255) * luz), (int) ((cor >> 8 & 255) * luz),
                 (int) ((cor & 255) * luz), (int) (alfa * 255)).next();
     }
