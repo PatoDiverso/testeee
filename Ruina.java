@@ -36,7 +36,8 @@ import java.util.concurrent.*;
 /** Destruição global do Overworld, chunk por chunk, com orçamento por tick. */
 final class Ruina {
     private static final int PARADA = 0, DESTRUINDO = 1, RESTAURANDO = 2;
-    private static final float[] FRACAO = {0f, 0.35f, 0.7f, 1f};      // grama e folhas por nível
+    private static final float[] FRACAO = {0f, 0.35f, 0.7f, 1f};      // grama, folhas e neve por nível
+    private static final float[] MADEIRA = {0f, 0f, 0.4f, 1f};       // madeira demora mais
     private static final float[] CRATERAS = {0f, 0f, 0.12f, 0.30f};   // chance de cratera por chunk
     private static final int FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
 
@@ -164,6 +165,8 @@ final class Ruina {
         estado.nivel = nivel;
         estado.markDirty();
         perto.clear();
+        if (proxima != null) proxima.cursor = 0;
+        for (Tarefa t : distantes) t.cursor = 0;
         if (comecando) descobrir(server);
         else enfileirar(server.getOverworld(), noDisco.toLongArray());
         relogio = 0; // refaz a fila próxima no próximo tick
@@ -368,17 +371,22 @@ final class Ruina {
             BlockState emCima = mundo.getBlockState(pos);
             if (sorteio(pos) < fracao) {
                 if (emCima.isIn(BlockTags.SMALL_FLOWERS)) trocar(mundo, pos, Blocks.DEAD_BUSH.getDefaultState(), mudou);
-                else if (emCima.isOf(Blocks.GRASS)) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
+                else if (emCima.isOf(Blocks.GRASS) || Melancolia.neve(emCima)) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
             }
             pos.setY(topo);
-            for (int y = 0; y < 30 && pos.getY() >= mundo.getBottomY(); y++, pos.move(0, -1, 0)) {
+            for (int y = 0; y < 48 && pos.getY() >= mundo.getBottomY(); y++, pos.move(0, -1, 0)) {
                 BlockState s = mundo.getBlockState(pos);
-                if (s.isIn(BlockTags.LEAVES)) {
+                if (s.isIn(BlockTags.LEAVES) || Melancolia.neve(s)) {
                     if (sorteio(pos) < fracao) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
+                } else if (s.isIn(BlockTags.LOGS)) {
+                    if (sorteio(pos) < MADEIRA[estado.nivel]) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
                 } else if (s.isOf(Blocks.GRASS_BLOCK)) {
+                    // sem neve em cima, a grama perde a lateral branca
                     if (sorteio(pos) < fracao) trocar(mundo, pos, Blocks.COARSE_DIRT.getDefaultState(), mudou);
+                    else if (mundo.getBlockState(pos.up()).isAir())
+                        trocar(mundo, pos, Blocks.GRASS_BLOCK.getDefaultState(), mudou);
                     break;
-                } else if (!s.isAir() && !s.isIn(BlockTags.LOGS)) break;
+                } else if (!s.isAir() && !(s.isReplaceable() && s.getFluidState().isEmpty())) break;
             }
         }
         boolean terminou = t.cursor >= 256;

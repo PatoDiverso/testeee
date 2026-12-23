@@ -247,8 +247,10 @@ final class Melancolia {
         List<BlockPos> vizinhas = new ArrayList<>();
         queimando.entrySet().removeIf(folha -> {
             BlockPos pos = folha.getKey();
-            if (!mundo.getBlockState(pos).isIn(BlockTags.LEAVES)) return true;
-            if (tempo % 4 == 0) {
+            BlockState atual = mundo.getBlockState(pos);
+            if (!inflamavel(atual)) return true;
+            // menos partículas, já que agora muita coisa queima ao mesmo tempo
+            if ((tempo + pos.getX() + pos.getY() + pos.getZ()) % 10 == 0) {
                 mundo.spawnParticles(ParticleTypes.FLAME, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
                         4, 0.4, 0.4, 0.4, 0.01);
                 mundo.spawnParticles(ParticleTypes.SMOKE, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5,
@@ -262,8 +264,23 @@ final class Melancolia {
             return true;
         });
         for (BlockPos v : vizinhas)
-            if (queimando.size() < 900 && mundo.getBlockState(v).isIn(BlockTags.LEAVES))
-                queimando.putIfAbsent(v, 3 + mundo.random.nextInt(6));
+            acender(mundo, v);
+    }
+
+    static boolean neve(BlockState s) {
+        return s.isOf(Blocks.SNOW) || s.isOf(Blocks.SNOW_BLOCK) || s.isOf(Blocks.POWDER_SNOW);
+    }
+
+    private static boolean inflamavel(BlockState s) {
+        return s.isIn(BlockTags.LEAVES) || s.isIn(BlockTags.LOGS);
+    }
+
+    /** Folha queima em 2 a 4 s; madeira, em 15 a 30 s. */
+    private static void acender(ServerWorld mundo, BlockPos pos) {
+        if (queimando.size() >= 1500) return;
+        BlockState s = mundo.getBlockState(pos);
+        if (s.isIn(BlockTags.LEAVES)) queimando.putIfAbsent(pos.toImmutable(), 40 + mundo.random.nextInt(41));
+        else if (s.isIn(BlockTags.LOGS)) queimando.putIfAbsent(pos.toImmutable(), 300 + mundo.random.nextInt(301));
     }
 
     private static void caos(ServerWorld mundo, int tempo, int total, float progresso) {
@@ -323,13 +340,13 @@ final class Melancolia {
                 centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32)));
         BlockState emCima = mundo.getBlockState(topo);
         if (emCima.isIn(BlockTags.SMALL_FLOWERS)) trocar(mundo, topo, Blocks.DEAD_BUSH.getDefaultState());
-        else if (emCima.isOf(Blocks.GRASS)) trocar(mundo, topo, Blocks.AIR.getDefaultState());
+        else if (emCima.isOf(Blocks.GRASS) || neve(emCima)) trocar(mundo, topo, Blocks.AIR.getDefaultState());
 
         BlockPos chao = topo.down();
         BlockState estado = mundo.getBlockState(chao);
         if (estado.isOf(Blocks.GRASS_BLOCK)) trocar(mundo, chao, Blocks.COARSE_DIRT.getDefaultState());
-        else if (estado.isIn(BlockTags.LEAVES) && queimando.size() < 900)
-            queimando.putIfAbsent(chao.toImmutable(), 3 + mundo.random.nextInt(8));
+        else if (neve(estado)) trocar(mundo, chao, Blocks.AIR.getDefaultState());
+        else acender(mundo, chao);
     }
 
     /** Entrega à Ruina o bloco original de uma posição já alterada aqui. */
