@@ -100,7 +100,7 @@ final class Melancolia {
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             if (tempo % 5 == 0) {
                 mundo.spawnParticles(ParticleTypes.WHITE_ASH, p.getX(), p.getY() + 4, p.getZ(),
-                        30 + (int) (90 * progresso), 12, 5, 12, 0.01);
+                        (progresso < Colapso.DEGRADACAO ? 2 : 30) + (int) (90 * progresso), 12, 5, 12, 0.01);
             }
             for (int i = 0; i < 8 + (int) (20 * progresso); i++) murchar(mundo, p.getBlockPos());
 
@@ -149,7 +149,7 @@ final class Melancolia {
         if (tempo % 20 == 0) for (BlockPos f : focos) for (ServerPlayerEntity p : mundo.getPlayers())
             mundo.spawnParticles(p, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, true,
                     f.getX(), f.getY() + 1, f.getZ(), 6, 2, 1, 2, 0.01);
-        if (progresso < 0.15f || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 700000) return;
+        if (progresso < Colapso.DESTRUICAO || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 700000) return;
         // limitado para não gerar chunks distantes no thread principal (o resto é com a Ruina)
         int longe = Math.min(160, Math.max(64, mundo.getServer().getPlayerManager().getViewDistance() * 16));
         for (ServerPlayerEntity p : mundo.getPlayers()) for (int n = 0; n < 4; n++) {
@@ -184,7 +184,7 @@ final class Melancolia {
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 30, 0));
                 p.sendMessage(Text.literal("§7§oO chão já não te segura direito."), true);
             }
-            if (progresso > 0.15f && tempo % (int) (50 - 35 * progresso) == 0) {
+            if (progresso > Colapso.DESTRUICAO && tempo % (int) (50 - 35 * progresso) == 0) {
                 for (int i = 0; i < 1 + (int) (3 * progresso) && meteoros.size() < 40; i++)
                     meteoros.add(new Meteoro(Incursao.posicaoPerto(mundo, p.getBlockPos(), 8, 48)));
             }
@@ -283,10 +283,12 @@ final class Melancolia {
 
     /** Folha queima em 2 a 4 s; madeira, em 15 a 30 s. */
     private static void acender(ServerWorld mundo, BlockPos pos) {
+        float p = Incursao.progressoAtual();
+        if (p < Colapso.INCINERACAO) return; // fogo só a partir dos 15 min
         if (queimando.size() >= 1500) return;
         BlockState s = mundo.getBlockState(pos);
         if (s.isIn(BlockTags.LEAVES)) queimando.putIfAbsent(pos.toImmutable(), 40 + mundo.random.nextInt(41));
-        else if (s.isIn(BlockTags.LOGS)) queimando.putIfAbsent(pos.toImmutable(), 300 + mundo.random.nextInt(301));
+        else if (p >= Colapso.DESTRUICAO && s.isIn(BlockTags.LOGS)) queimando.putIfAbsent(pos.toImmutable(), 300 + mundo.random.nextInt(301));
     }
 
     private static void caos(ServerWorld mundo, int tempo, int total, float progresso) {
@@ -299,10 +301,10 @@ final class Melancolia {
                 p.networkHandler.sendPacket(new TitleS2CPacket(Text.literal(fase)));
                 p.playSound(SoundEvents.BLOCK_BELL_USE, SoundCategory.AMBIENT, 2f, 0.5f);
             }
-            if (progresso > 0.3f && tempo % 500 == 0 && fendas.size() < 4)
+            if (progresso > Colapso.DESTRUICAO && tempo % 500 == 0 && fendas.size() < 4)
                 fendas.put(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 20), 1200);
             // pedaços do chão sobem para o céu
-            if (progresso > 0.4f && tempo % 3 == 0 && rochas.size() < 60) {
+            if (progresso > Colapso.COLAPSO && tempo % 3 == 0 && rochas.size() < 60) {
                 BlockPos chao = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,
                         p.getBlockPos().add(mundo.random.nextBetween(-24, 24), 0,
                                 mundo.random.nextBetween(-24, 24))).down();
@@ -341,7 +343,7 @@ final class Melancolia {
     }
 
     private static void murchar(ServerWorld mundo, BlockPos centro) {
-        if (mudancas.size() >= 60000) return;
+        if (mudancas.size() >= 60000 || Incursao.progressoAtual() < Colapso.DEGRADACAO) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
                 centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32)));
         BlockState emCima = mundo.getBlockState(topo);

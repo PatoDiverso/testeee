@@ -83,7 +83,7 @@ public final class Incursao {
         tempo++;
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
-        Ruina.nivel(server, progresso >= 0.75f ? 3 : progresso >= 0.45f ? 2 : progresso >= 0.15f ? 1 : 0);
+        Ruina.nivel(server, Colapso.nivel(progresso));
 
         // núcleo destruído: o mundo está salvo
         if (nucleo != null && tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
@@ -197,7 +197,7 @@ public final class Incursao {
             }
             Viagem.exilarNoEspaco(p);
         }
-        Ruina.nivel(server, 3);
+        Ruina.nivel(server, 4);
         ativa = false;
         if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
         barra.clearPlayers();

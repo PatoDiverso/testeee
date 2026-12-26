@@ -36,9 +36,10 @@ import java.util.concurrent.*;
 /** Destruição global do Overworld, chunk por chunk, com orçamento por tick. */
 final class Ruina {
     private static final int PARADA = 0, DESTRUINDO = 1, RESTAURANDO = 2;
-    private static final float[] FRACAO = {0f, 0.35f, 0.7f, 1f};      // grama, folhas e neve por nível
-    private static final float[] MADEIRA = {0f, 0f, 0.4f, 1f};       // madeira demora mais
-    private static final float[] CRATERAS = {0f, 0f, 0.12f, 0.30f};   // chance de cratera por chunk
+    private static final float[] FRACAO = {0f, 0.35f, 0.7f, 1f, 1f};  // grama e plantas por nível
+    private static final float[] FOLHAS = {0f, 0f, 0.7f, 1f, 1f};    // folhas e neve: só a partir dos 15 min
+    private static final float[] MADEIRA = {0f, 0f, 0f, 0.6f, 1f};   // madeira: a partir dos 20 min
+    private static final float[] CRATERAS = {0f, 0f, 0f, 0.12f, 0.30f}; // chance de cratera por chunk
     private static final int FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
 
     private static final GameRules.Key<GameRules.IntRule> ORCAMENTO_MS = regra("incursaoOrcamentoMs", 4, 0, 40);
@@ -371,13 +372,13 @@ final class Ruina {
             BlockState emCima = mundo.getBlockState(pos);
             if (sorteio(pos) < fracao) {
                 if (emCima.isIn(BlockTags.SMALL_FLOWERS)) trocar(mundo, pos, Blocks.DEAD_BUSH.getDefaultState(), mudou);
-                else if (emCima.isOf(Blocks.GRASS) || Melancolia.neve(emCima)) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
+                else if (emCima.isOf(Blocks.GRASS) || (FOLHAS[estado.nivel] > 0 && Melancolia.neve(emCima))) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
             }
             pos.setY(topo);
             for (int y = 0; y < 48 && pos.getY() >= mundo.getBottomY(); y++, pos.move(0, -1, 0)) {
                 BlockState s = mundo.getBlockState(pos);
                 if (s.isIn(BlockTags.LEAVES) || Melancolia.neve(s)) {
-                    if (sorteio(pos) < fracao) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
+                    if (sorteio(pos) < FOLHAS[estado.nivel]) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
                 } else if (s.isIn(BlockTags.LOGS)) {
                     if (sorteio(pos) < MADEIRA[estado.nivel]) trocar(mundo, pos, Blocks.AIR.getDefaultState(), mudou);
                 } else if (s.isOf(Blocks.GRASS_BLOCK)) {

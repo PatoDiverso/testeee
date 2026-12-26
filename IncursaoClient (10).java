@@ -10,7 +10,7 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     private static int cena = -1;
-    private static boolean depois, voltando;
+    static boolean depois, voltando;
     private static int viagem = -1, tipo;
     private static int relogio;
 
@@ -98,6 +98,7 @@ public class IncursaoClient implements ClientModInitializer {
             else destruicao(g, w, h, cena + delta, tipo == 1);
             return;
         }
+        Atmosfera.tinta(g);
         if (progresso < 0.5f) return;
         if (depois) {
             g.fill(0, 0, w, h, 0x33202020); // o mundo perde a cor
