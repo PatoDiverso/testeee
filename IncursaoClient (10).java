@@ -16,6 +16,7 @@ public class IncursaoClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        EspacoCliente.registrar();
         net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(
                 NaveRenderer.CAMADA, NaveModel::getTexturedModelData);
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
@@ -54,6 +55,7 @@ public class IncursaoClient implements ClientModInitializer {
         });
         // depois do céu e antes do terreno: montanhas ficam na frente do planeta
         WorldRenderEvents.AFTER_SETUP.register(ctx -> {
+            if (ctx.world().getRegistryKey() == com.exemplo.incursao.Cosmos.ESPACO) return;
             boolean la = ctx.world().getRegistryKey() == com.exemplo.incursao.Missao.OUTRA;
             TerraNoCeu.desenhar(ctx, la ? Math.max(0, progresso) : depois ? -1 : progresso, la); // lá, você vê a sua Terra
         });

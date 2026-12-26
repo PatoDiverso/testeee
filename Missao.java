@@ -133,13 +133,23 @@ public final class Missao {
         });
     }
 
-    /** Chamado quando a nave pilotada passa da altura do espaço. */
-    static boolean decolarDaNave(ServerPlayerEntity p) {
-        boolean la = p.getWorld().getRegistryKey() == OUTRA;
-        if (!aberta || (!la && p.getWorld().getRegistryKey() != World.OVERWORLD) || viagens.containsKey(p.getUuid()))
-            return false;
-        decolar(p, la);
-        return true;
+    static boolean aberta() { return aberta; }
+
+    static BlockPos chegarNaOutra(ServerPlayerEntity p) {
+        ServerWorld la = p.server.getWorld(OUTRA);
+        if (naveLa == null) preparar(la);
+        while (!ruinas.isEmpty()) arruinar(la);
+        guardar(la, p);
+        p.addCommandTag("incursao_foi_la");
+        return naveLa;
+    }
+
+    static BlockPos pousoEmCasa(MinecraftServer server) {
+        return naveAqui != null ? naveAqui : server.getOverworld().getSpawnPos();
+    }
+
+    static void voltouParaCasa(ServerPlayerEntity p) {
+        if (p.removeScoreboardTag("incursao_foi_la") && plantada && aberta) Incursao.plantarBomba(p.server, p);
     }
 
     private static void decolar(ServerPlayerEntity p, boolean voltando) {

@@ -1,5 +1,7 @@
 package com.exemplo.incursao;
 
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
 import net.minecraft.entity.*;
 import net.minecraft.entity.damage.DamageSource;
@@ -20,6 +22,15 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.text.Text;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import net.minecraft.block.Blocks;
+import java.util.UUID;
 
 /** Nave pilotável: W voa para onde você olha, S dá ré, Shift sai. */
 public class NaveVoadora extends Entity {
@@ -36,6 +47,11 @@ public class NaveVoadora extends Entity {
 
     static void registrar() {
         Registry.register(Registries.ENTITY_TYPE, new Identifier("incursao", "nave_voadora"), TIPO);
+        ServerTickEvents.END_SERVER_TICK.register(NaveVoadora::embarcar);
+        ServerPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "dobra"), (s, p, handler, buf, sender) -> {
+            int destino = buf.readInt();
+            s.execute(() -> dobrar(p, destino));
+        });
     }
 
     /** Coloca uma nave ao lado do console, se não houver outra por perto. */
@@ -47,28 +63,172 @@ public class NaveVoadora extends Entity {
         mundo.spawnEntity(nave);
     }
 
+    /** Ligado pelo cliente enquanto a tecla de correr está apertada. */
+    public static boolean turbo;
+
+    private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave) {}
+    private static final Map<UUID, Espera> ESPERA = new HashMap<>();
+
+    public boolean noEspaco() { return getWorld().getRegistryKey() == Cosmos.ESPACO && getX() < SOLO_LUA; }
+
+    private static final int SOLO_LUA = 150000; // daqui em diante é o chão da Lua
+    private static final BlockPos LUA_CENTRO = new BlockPos(200000, 100, 0);
+
     @Override
     public void tick() {
         super.tick();
         if (isLogicalSideForUpdatingMovement()) {
             if (getControllingPassenger() instanceof PlayerEntity p) {
                 setYaw(p.getYaw());
-                Vec3d alvo = p.getRotationVector().multiply(p.forwardSpeed * 0.9);
-                setVelocity(getVelocity().lerp(alvo, 0.15));
+                setPitch(p.getPitch());
+                double max = noEspaco() ? (turbo ? 8 : 3) : (turbo ? 1.8 : 0.9);
+                setVelocity(getVelocity().lerp(p.getRotationVector().multiply(p.forwardSpeed * max), 0.08));
+            } else if (noEspaco()) {
+                setVelocity(getVelocity().multiply(0.9));
             } else {
-                setVelocity(getVelocity().x * 0.8, -0.12, getVelocity().z * 0.8); // desce devagar
+                setVelocity(getVelocity().x * 0.8, -0.12, getVelocity().z * 0.8);
             }
             move(MovementType.SELF, getVelocity());
+            if (noEspaco()) bater();
         }
-        if (!getWorld().isClient && getY() > ALTURA_ESPACO
-                && getControllingPassenger() instanceof ServerPlayerEntity p) {
-            if (Missao.decolarDaNave(p)) {
-                p.stopRiding();
-                discard();
-            } else if (age % 40 == 0) {
-                p.sendMessage(net.minecraft.text.Text.literal("§7A rota para o espaço está fechada."), true);
+        if (getWorld().isClient) turbinas();
+        else if (age > 40 && getControllingPassenger() instanceof ServerPlayerEntity p) viajar(p);
+    }
+
+    private void bater() {
+        for (Cosmos.Corpo a : Cosmos.ASTEROIDES) {
+            Vec3d d = getPos().subtract(a.pos());
+            double min = a.raio() + 1.5;
+            if (d.lengthSquared() >= min * min) continue;
+            Vec3d fora = d.normalize();
+            setPosition(a.pos().add(fora.multiply(min)));
+            setVelocity(fora.multiply(0.8));
+        }
+    }
+
+    private void turbinas() {
+        double v = new Vec3d(getX() - prevX, getY() - prevY, getZ() - prevZ).length();
+        if (v < 0.05) return;
+        Vec3d frente = Vec3d.fromPolar(getPitch(), getYaw());
+        Vec3d lado = Vec3d.fromPolar(0, getYaw() + 90);
+        for (int s = -1; s <= 1; s += 2) {
+            Vec3d o = getPos().add(0, 0.7, 0).subtract(frente.multiply(2.0)).add(lado.multiply(s * 0.45));
+            getWorld().addParticle(ParticleTypes.SOUL_FIRE_FLAME, o.x, o.y, o.z,
+                    -frente.x * 0.2, -frente.y * 0.2, -frente.z * 0.2);
+        }
+    }
+
+    private void viajar(ServerPlayerEntity p) {
+        if (p.getCommandTags().contains(Viagem.NO_ESPACO) || ESPERA.containsKey(p.getUuid())) return;
+        MinecraftServer s = p.getServer();
+        if (!noEspaco()) {
+            if (getY() < ALTURA_ESPACO) return;
+            if (getWorld().getRegistryKey() == Cosmos.ESPACO) { // decolando da Lua
+                transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.LUA));
+                return;
             }
+            boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
+            if (!la && getWorld().getRegistryKey() != World.OVERWORLD) return;
+            transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.OUTRA : Cosmos.CASA));
+            return;
         }
+        if (getPos().distanceTo(Cosmos.LUA.pos()) < Cosmos.LUA.raio() + 60) {
+            construirLua(p.getServerWorld());
+            transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
+            return;
+        }
+        for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.OUTRA}) {
+            if (getPos().distanceTo(c.pos()) > c.raio() + 60) continue;
+            boolean la = c == Cosmos.OUTRA;
+            if (la && !Missao.aberta()) {
+                if (age % 40 == 0) p.sendMessage(Text.literal("§7A outra Terra só pode ser alcançada durante uma incursão."), true);
+                return;
+            }
+            ServerWorld mundo = la ? s.getWorld(Missao.OUTRA) : s.getOverworld();
+            BlockPos base = la ? Missao.chegarNaOutra(p) : Missao.pousoEmCasa(s);
+            transferir(p, mundo, new Vec3d(base.getX() + 4.5, 180, base.getZ() + 0.5));
+            if (!la) Missao.voltouParaCasa(p);
+        }
+    }
+
+    /** Um disco de rocha cinza com crateras, criado só na primeira visita. */
+    private static void construirLua(ServerWorld m) {
+        BlockPos marca = LUA_CENTRO.down(8);
+        if (m.getBlockState(marca).isOf(Blocks.BEDROCK)) return;
+        Random r = new Random(11);
+        double[][] crateras = new double[18][3];
+        for (double[] k : crateras) {
+            k[0] = r.nextInt(130) - 65;
+            k[1] = r.nextInt(130) - 65;
+            k[2] = 4 + r.nextInt(9);
+        }
+        for (int x = -80; x <= 80; x++)
+            for (int z = -80; z <= 80; z++) {
+                if (x * x + z * z > 6400) continue;
+                int topo = 0;
+                for (double[] k : crateras) {
+                    double d = Math.hypot(x - k[0], z - k[1]) / k[2];
+                    if (d < 1) topo = Math.min(topo, -(int) Math.round((1 - d * d) * k[2] * 0.4));
+                }
+                for (int y = -6; y <= topo; y++)
+                    m.setBlockState(LUA_CENTRO.add(x, y, z), (r.nextInt(6) == 0 ? Blocks.ANDESITE
+                            : Blocks.LIGHT_GRAY_CONCRETE).getDefaultState(), 18);
+            }
+        m.setBlockState(marca, Blocks.BEDROCK.getDefaultState(), 18);
+    }
+
+    /** Leva piloto e nave para outro lugar; a nave reaparece meio segundo depois. */
+    static void transferir(ServerPlayerEntity p, ServerWorld destino, Vec3d pos) {
+        ESPERA.put(p.getUuid(), new Espera(destino, 10, null));
+        Entity velha = p.getVehicle();
+        p.stopRiding();
+        if (velha instanceof NaveVoadora) velha.discard();
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 300));
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 300, 4));
+        destino.getChunk(BlockPos.ofFloored(pos));
+        p.teleport(destino, pos.x, pos.y, pos.z, p.getYaw(), 0);
+    }
+
+    private static void embarcar(MinecraftServer s) {
+        ServerWorld espaco = s.getWorld(Cosmos.ESPACO);
+        if (espaco != null && s.getTicks() % 10 == 0)
+            for (ServerPlayerEntity p : espaco.getPlayers()) {
+                if (p.getX() < SOLO_LUA) continue; // gravidade baixa só na Lua
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 40, 2, true, false));
+                p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 40, 0, true, false));
+            }
+        for (UUID id : List.copyOf(ESPERA.keySet())) {
+            Espera e = ESPERA.get(id);
+            if (e.ticks() > 0) {
+                ESPERA.put(id, new Espera(e.mundo(), e.ticks() - 1, e.nave()));
+                continue;
+            }
+            ESPERA.remove(id);
+            ServerPlayerEntity p = s.getPlayerManager().getPlayer(id);
+            if (p == null || !p.isAlive() || p.getWorld() != e.mundo()) continue;
+            NaveVoadora nave = e.nave();
+            if (nave == null || nave.isRemoved()) {
+                nave = TIPO.create(e.mundo());
+                if (nave == null) continue;
+                nave.refreshPositionAndAngles(p.getX(), p.getY(), p.getZ(), p.getYaw(), 0);
+                e.mundo().spawnEntity(nave);
+            }
+            p.startRiding(nave, true);
+        }
+    }
+
+    /** Motor de dobra (tecla V): 0 sua Terra, 1 outra Terra, 2 Lua. */
+    private static void dobrar(ServerPlayerEntity p, int destino) {
+        if (!(p.getVehicle() instanceof NaveVoadora n) || !n.noEspaco()) {
+            p.sendMessage(Text.literal("§7A dobra só funciona pilotando no espaço."), true);
+            return;
+        }
+        if (destino < 0 || destino >= Cosmos.CORPOS.length || p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
+        if (destino == 1 && !Missao.aberta()) {
+            p.sendMessage(Text.literal("§7Sem incursão, não há rota até a outra Terra."), true);
+            return;
+        }
+        transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.CORPOS[destino]));
     }
 
     @Override
@@ -86,12 +246,15 @@ public class NaveVoadora extends Entity {
     @Override
     protected void removePassenger(Entity passageiro) {
         super.removePassenger(passageiro);
-        if (!getWorld().isClient && passageiro instanceof LivingEntity l) // sair no ar não mata
-            l.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 200));
+        if (getWorld().isClient || !(passageiro instanceof ServerPlayerEntity p)) return;
+        if (noEspaco()) { // no vácuo ninguém sai da nave
+            if (p.isAlive() && !p.getCommandTags().contains(Viagem.NO_ESPACO))
+                ESPERA.putIfAbsent(p.getUuid(), new Espera(p.getServerWorld(), 2, this));
+        } else p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 200));
     }
 
     @Override
-    public double getMountedHeightOffset() { return 0.9; }
+    public double getMountedHeightOffset() { return 0.55; }
 
     @Override
     public boolean canHit() { return !isRemoved(); }

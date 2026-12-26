@@ -24,6 +24,10 @@ final class NaveRenderer extends EntityRenderer<NaveVoadora> {
     public void render(NaveVoadora nave, float yaw, float delta, MatrixStack m, VertexConsumerProvider v, int luz) {
         m.push();
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180f - yaw));
+        m.translate(0f, 0.7f, 0f);
+        float inclina = Math.max(-35f, Math.min(35f, nave.getPitch(delta)));
+        m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-inclina));
+        m.translate(0f, -0.7f, 0f);
         m.scale(-1f, -1f, 1f);
         m.translate(0f, -1.501f, 0f);
         modelo.render(m, v.getBuffer(modelo.getLayer(TEXTURA)), luz, OverlayTexture.DEFAULT_UV, 1f, 1f, 1f, 1f);
