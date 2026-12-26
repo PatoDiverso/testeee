@@ -26,12 +26,23 @@ import java.util.Random;
 /** Céu do espaço, planetas, asteroides, painel e tecla da dobra. */
 final class EspacoCliente {
     private static final Vector3f SOL = new Vector3f(-0.7f, 0.4f, -0.6f).normalize();
-    private static KeyBinding dobra;
+    private static KeyBinding dobra, descer;
+    private static boolean pilotando;
+    private static net.minecraft.client.option.Perspective antes;
 
     static void registrar() {
         dobra = KeyBindingHelper.registerKeyBinding(
                 new KeyBinding("Motor de dobra", GLFW.GLFW_KEY_V, "key.categories.misc"));
+        descer = KeyBindingHelper.registerKeyBinding(
+                new KeyBinding("Nave: descer", GLFW.GLFW_KEY_C, "key.categories.misc"));
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
+            boolean agora = c.player != null && c.player.getVehicle() instanceof NaveVoadora;
+            NaveVoadora.subir = (c.options.jumpKey.isPressed() ? 1 : 0) - (descer.isPressed() ? 1 : 0);
+            if (agora && !pilotando) { // câmera por fora ao entrar; volta ao normal ao sair
+                antes = c.options.getPerspective();
+                c.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK);
+            } else if (!agora && pilotando && antes != null) c.options.setPerspective(antes);
+            pilotando = agora;
             NaveVoadora.turbo = c.options.sprintKey.isPressed();
             while (dobra.wasPressed())
                 if (c.player != null && c.player.getVehicle() instanceof NaveVoadora n && n.noEspaco())
@@ -71,6 +82,8 @@ final class EspacoCliente {
         disco(b, m, SOL, 0.075f, 0x8A5A1A);
         disco(b, m, SOL, 0.045f, 0xFFF4D0);
 
+        if (cam.x >= 150000) // no chão da Lua, a sua Terra aparece no céu
+            cubo(b, m, new Vector3f(20, 45, -60), 9, 0, 0);
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.CORPOS));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
@@ -78,8 +91,18 @@ final class EspacoCliente {
             Vec3d rel = c.pos().subtract(cam);
             double d = rel.length(), k = d > 90 ? 90 / d : 1;
             if (c.raio() / d < 0.002) continue;
-            esfera(b, m, new Vector3f((float) (rel.x * k), (float) (rel.y * k), (float) (rel.z * k)),
-                    (float) (c.raio() * k), c.tipo(), (int) c.pos().x);
+            Vector3f o = new Vector3f((float) (rel.x * k), (float) (rel.y * k), (float) (rel.z * k));
+            float lado = (float) (c.raio() * k);
+            if (c.tipo() < 3) {
+                cubo(b, m, o, lado, c.tipo(), 0);
+                continue;
+            }
+            // asteroide: um bloco grande com pedaços grudados
+            Random q = new Random((long) c.pos().x * 31 + (long) c.pos().z);
+            cubo(b, m, o, lado * 0.65f, 3, q.nextInt(999));
+            for (int i = 0; i < 4; i++)
+                cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
+                        (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
         }
         tess.draw();
         RenderSystem.enableCull();
@@ -102,38 +125,52 @@ final class EspacoCliente {
         }
     }
 
-    private static void esfera(BufferBuilder b, Matrix4f m, Vector3f c, float raio, int tipo, int semente) {
-        int faixas = tipo == 3 ? 9 : 48, gomos = tipo == 3 ? 12 : 72;
-        for (int i = 0; i < faixas; i++)
-            for (int j = 0; j < gomos; j++) {
-                Vector3f n = normal(i + 0.5f, j + 0.5f, faixas, gomos);
-                if (new Vector3f(n).mul(raio).add(c).dot(n) >= 0) continue;
-                double h = Math.sin(n.x * 5 + n.y * 2) + Math.sin(n.y * 7 - n.z * 3) + Math.sin(n.z * 6 + n.x * 4)
-                        + 0.5 * Math.sin(n.x * 17 + n.z * 13) * Math.sin(n.y * 15);
-                int grao = Math.floorMod(i * 31 + j * 17 + semente, 5);
-                int cor;
-                if (tipo == 0) cor = h > 1.6 ? 0x8A8A8A : h > 0.5 ? (grao < 2 ? 0x3F7A2E : 0x569A3A)
-                        : h > 0.3 ? 0xD8C98C : 0x2456A8;
-                else if (tipo == 1) cor = h > 1.4 ? 0xFF6A1F : h > 0.4 ? (grao < 2 ? 0x4A382C : 0x67584A)
-                        : h > 0.2 ? 0x8A6A3A : 0x1D2F55;
-                else cor = (h > 0.9 ? 0x6E6E72 : 0x9A9A9E) - grao * 0x040404;
-                if (tipo < 2 && Math.abs(n.y) > 0.9f) cor = 0xE8EEF2;
-                float luz = 0.15f + 0.85f * Math.max(0, n.dot(SOL) * 0.8f + 0.25f);
-                for (int k = 0; k < 4; k++) {
-                    int ii = i + (k == 1 || k == 2 ? 1 : 0), jj = j + k / 2;
-                    Vector3f q = normal(ii, jj, faixas, gomos);
-                    float calombo = tipo == 3 ? 0.75f + 0.25f * Math.abs((float) Math.sin(ii * 12.9 + (jj % gomos) * 7.3 + semente)) : 1;
-                    if (ii == 0 || ii == faixas) calombo = 1;
-                    q.mul(raio * calombo).add(c);
-                    v(b, m, q.x, q.y, q.z, cor, Math.min(1, luz));
+    /** Planeta ou rocha em cubo, pintado em blocos. Só as faces viradas para a câmera. */
+    private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, int tipo, int semente) {
+        int lados = tipo == 3 ? 4 : 40;
+        Vector3f p = new Vector3f();
+        for (int face = 0; face < 6; face++) {
+            int eixo = face / 2, sinal = face % 2 * 2 - 1;
+            if (c.get(eixo) * sinal + r >= 0) continue;
+            float luz = eixo == 1 ? (sinal > 0 ? 1f : 0.4f) : eixo == 0 ? (sinal < 0 ? 0.8f : 0.55f) : (sinal < 0 ? 0.7f : 0.5f);
+            for (int i = 0; i < lados; i++)
+                for (int j = 0; j < lados; j++) {
+                    p.setComponent(eixo, sinal);
+                    p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / lados - 1);
+                    p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / lados - 1);
+                    int cor = cor(p, tipo, Math.floorMod((i * 73 + j * 179 + face * 283 + semente) ^ (i * j * 7), 11));
+                    for (int k = 0; k < 4; k++) {
+                        Vector3f q = new Vector3f();
+                        q.setComponent(eixo, sinal);
+                        q.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / lados - 1);
+                        q.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / lados - 1);
+                        q.mul(r).add(c);
+                        v(b, m, q.x, q.y, q.z, cor, luz);
+                    }
                 }
-            }
+        }
     }
 
-    private static Vector3f normal(float i, float j, int faixas, int gomos) {
-        double lat = Math.PI * i / faixas, lon = 2 * Math.PI * j / gomos;
-        return new Vector3f((float) (Math.sin(lat) * Math.cos(lon)), (float) Math.cos(lat),
-                (float) (Math.sin(lat) * Math.sin(lon)));
+    private static int cor(Vector3f p, int tipo, int grao) {
+        double h = Math.sin(p.x * 4 + p.y * 2) + Math.sin(p.y * 5 - p.z * 3) + Math.sin(p.z * 4.5 + p.x * 3)
+                + 0.6 * Math.sin(p.x * 11 + p.z * 9) * Math.sin(p.y * 10 + p.x * 4);
+        if (tipo == 3) return grao < 2 ? 0x55555A : grao < 7 ? 0x6E6E72 : 0x84848A;
+        if (tipo == 2) { // Lua com crateras quadradas
+            for (int i = 0; i < 22; i++) {
+                Random r = new Random(i * 97L);
+                float raio = 0.08f + r.nextFloat() * 0.22f;
+                float dx = Math.abs(p.x - (r.nextFloat() * 2 - 1)), dy = Math.abs(p.y - (r.nextFloat() * 2 - 1));
+                float d = Math.max(Math.max(dx, dy), Math.abs(p.z - (r.nextFloat() * 2 - 1)));
+                if (d < raio * 0.7f) return 0x6A6A70;
+                if (d < raio) return 0xC4C4C8;
+            }
+            return grao < 3 ? 0x8E8E94 : 0xA2A2A8;
+        }
+        if (Math.abs(p.y) > 0.82f + grao * 0.006f) return 0xEEF4F8;
+        if (tipo == 0) return h > 1.7 ? (grao < 4 ? 0x7A7A7A : 0x929292) : h > 0.9 ? 0x2F6B24
+                : h > 0.35 ? (grao < 4 ? 0x4C8C33 : 0x5FA23E) : h > 0.15 ? 0xDDCF8E : grao < 2 ? 0x2A5FB4 : 0x2456A8;
+        return h > 1.5 ? 0xFF6A1F : h > 0.8 ? 0x2B2220 : h > 0.2 ? (grao < 4 ? 0x5A4436 : 0x6E5A4A)
+                : h > 0 ? 0x8A6A3A : 0x1D2F55;
     }
 
     private static void v(BufferBuilder b, Matrix4f m, float x, float y, float z, int cor, float luz) {
@@ -153,7 +190,15 @@ final class EspacoCliente {
             g.drawTextWithShadow(mc.textRenderer, "Altitude " + (int) n.getY() + " / 220", w / 2 + 2, h - 62, 0xFF7FE8FF);
             return;
         }
-        g.drawCenteredTextWithShadow(mc.textRenderer, "V: dobra   Ctrl: turbo", w / 2, h - 76, 0xFFAAB0B8);
+        if (vel > 80) { // riscos de velocidade nas bordas
+            Random r = new Random(n.age / 2);
+            for (int i = 0; i < 40; i++) {
+                int y = r.nextInt(h), x = r.nextInt(w / 4), comp = 10 + r.nextInt(30);
+                g.fill(x, y, x + comp, y + 1, 0x60BFE8FF);
+                g.fill(w - x - comp, y, w - x, y + 1, 0x60BFE8FF);
+            }
+        }
+        g.drawCenteredTextWithShadow(mc.textRenderer, "Espaço: subir  C: descer  Ctrl: turbo  V: dobra", w / 2, h - 76, 0xFFAAB0B8);
 
         Camera cam = mc.gameRenderer.getCamera();
         double f = h / 2.0 / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2);

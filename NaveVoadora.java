@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import net.minecraft.block.Blocks;
+import net.minecraft.util.math.MathHelper;
 import java.util.UUID;
 
 /** Nave pilotável: W voa para onde você olha, S dá ré, Shift sai. */
@@ -65,6 +66,8 @@ public class NaveVoadora extends Entity {
 
     /** Ligado pelo cliente enquanto a tecla de correr está apertada. */
     public static boolean turbo;
+    /** 1 sobe, -1 desce; definido pelo cliente. */
+    public static float subir;
 
     private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave) {}
     private static final Map<UUID, Espera> ESPERA = new HashMap<>();
@@ -79,10 +82,17 @@ public class NaveVoadora extends Entity {
         super.tick();
         if (isLogicalSideForUpdatingMovement()) {
             if (getControllingPassenger() instanceof PlayerEntity p) {
-                setYaw(p.getYaw());
-                setPitch(p.getPitch());
-                double max = noEspaco() ? (turbo ? 8 : 3) : (turbo ? 1.8 : 0.9);
-                setVelocity(getVelocity().lerp(p.getRotationVector().multiply(p.forwardSpeed * max), 0.08));
+                // a nave vira suavemente para onde você olha
+                setYaw(getYaw() + MathHelper.wrapDegrees(p.getYaw() - getYaw()) * 0.25f);
+                setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.25f);
+                double max = noEspaco() ? (turbo ? 8 : 2.5) : (turbo ? 1.6 : 0.7);
+                Vec3d alvo = Vec3d.fromPolar(getPitch(), getYaw()).multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
+                        .add(Vec3d.fromPolar(0, getYaw() - 90).multiply(p.sidewaysSpeed * 0.6))
+                        .add(0, subir * 0.7, 0);
+                if (alvo.lengthSquared() > 1) alvo = alvo.normalize();
+                // acelera de forma gradual e freia firme ao soltar as teclas
+                double resposta = alvo.lengthSquared() < 0.01 ? 0.22 : 0.12;
+                setVelocity(getVelocity().lerp(alvo.multiply(max), resposta));
             } else if (noEspaco()) {
                 setVelocity(getVelocity().multiply(0.9));
             } else {
@@ -132,13 +142,14 @@ public class NaveVoadora extends Entity {
             transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.OUTRA : Cosmos.CASA));
             return;
         }
-        if (getPos().distanceTo(Cosmos.LUA.pos()) < Cosmos.LUA.raio() + 60) {
-            construirLua(p.getServerWorld());
+        if (Cosmos.distanciaCubo(getPos(), Cosmos.LUA) < Cosmos.LUA.raio() + 40) {
+            for (int x = -3; x <= 3; x++)
+                for (int z = -3; z <= 3; z++) gerarLua(p.getServerWorld(), (LUA_CENTRO.getX() >> 4) + x, z);
             transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
             return;
         }
         for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.OUTRA}) {
-            if (getPos().distanceTo(c.pos()) > c.raio() + 60) continue;
+            if (Cosmos.distanciaCubo(getPos(), c) > c.raio() + 40) continue;
             boolean la = c == Cosmos.OUTRA;
             if (la && !Missao.aberta()) {
                 if (age % 40 == 0) p.sendMessage(Text.literal("§7A outra Terra só pode ser alcançada durante uma incursão."), true);
@@ -151,30 +162,46 @@ public class NaveVoadora extends Entity {
         }
     }
 
-    /** Um disco de rocha cinza com crateras, criado só na primeira visita. */
-    private static void construirLua(ServerWorld m) {
-        BlockPos marca = LUA_CENTRO.down(8);
-        if (m.getBlockState(marca).isOf(Blocks.BEDROCK)) return;
-        Random r = new Random(11);
-        double[][] crateras = new double[18][3];
-        for (double[] k : crateras) {
-            k[0] = r.nextInt(130) - 65;
-            k[1] = r.nextInt(130) - 65;
-            k[2] = 4 + r.nextInt(9);
-        }
-        for (int x = -80; x <= 80; x++)
-            for (int z = -80; z <= 80; z++) {
-                if (x * x + z * z > 6400) continue;
-                int topo = 0;
-                for (double[] k : crateras) {
-                    double d = Math.hypot(x - k[0], z - k[1]) / k[2];
-                    if (d < 1) topo = Math.min(topo, -(int) Math.round((1 - d * d) * k[2] * 0.4));
-                }
-                for (int y = -6; y <= topo; y++)
-                    m.setBlockState(LUA_CENTRO.add(x, y, z), (r.nextInt(6) == 0 ? Blocks.ANDESITE
+    /** Relevo da Lua: ondulações e uma cratera possível em cada quadrado de 48 blocos. */
+    private static int alturaLua(int x, int z) {
+        double h = 2.5 * Math.sin(x * 0.045) * Math.cos(z * 0.038) + Math.sin((x + z) * 0.11);
+        for (int i = -1; i <= 1; i++)
+            for (int j = -1; j <= 1; j++) {
+                int cx = Math.floorDiv(x, 48) + i, cz = Math.floorDiv(z, 48) + j;
+                Random r = new Random(cx * 341873128712L + cz * 132897987541L);
+                if (r.nextInt(3) == 0) continue;
+                int raio = 5 + r.nextInt(18);
+                double d = Math.hypot(x - (cx * 48 + r.nextInt(48)), z - (cz * 48 + r.nextInt(48))) / raio;
+                if (d < 1) h -= (1 - d * d) * raio * 0.45;
+                else if (d < 1.35) h += (1.35 - d) * raio * 0.3; // borda levantada
+            }
+        return (int) Math.round(h);
+    }
+
+    /** Gera um pedaço da Lua uma única vez. A Lua não tem borda. */
+    private static boolean gerarLua(ServerWorld m, int cx, int cz) {
+        BlockPos marca = new BlockPos(cx * 16, 70, cz * 16);
+        if (m.getBlockState(marca).isOf(Blocks.BEDROCK)) return false;
+        Random r = new Random(cx * 31L + cz * 17L);
+        BlockPos.Mutable pos = new BlockPos.Mutable();
+        for (int x = cx * 16; x < cx * 16 + 16; x++)
+            for (int z = cz * 16; z < cz * 16 + 16; z++) {
+                int topo = 100 + alturaLua(x - LUA_CENTRO.getX(), z);
+                for (int y = topo - 4; y <= topo; y++)
+                    m.setBlockState(pos.set(x, y, z), (y < topo - 2 ? Blocks.STONE : r.nextInt(5) == 0 ? Blocks.ANDESITE
                             : Blocks.LIGHT_GRAY_CONCRETE).getDefaultState(), 18);
             }
         m.setBlockState(marca, Blocks.BEDROCK.getDefaultState(), 18);
+        return true;
+    }
+
+    private static void expandirLua(ServerPlayerEntity p) {
+        int px = p.getBlockX() >> 4, pz = p.getBlockZ() >> 4, feitos = 0;
+        for (int anel = 0; anel <= 6; anel++)
+            for (int x = -anel; x <= anel; x++)
+                for (int z = -anel; z <= anel; z++)
+                    if (Math.max(Math.abs(x), Math.abs(z)) == anel
+                            && gerarLua(p.getServerWorld(), px + x, pz + z) && ++feitos >= 2) return;
     }
 
     /** Leva piloto e nave para outro lugar; a nave reaparece meio segundo depois. */
@@ -191,6 +218,9 @@ public class NaveVoadora extends Entity {
 
     private static void embarcar(MinecraftServer s) {
         ServerWorld espaco = s.getWorld(Cosmos.ESPACO);
+        if (espaco != null)
+            for (ServerPlayerEntity p : espaco.getPlayers())
+                if (p.getX() >= SOLO_LUA) expandirLua(p);
         if (espaco != null && s.getTicks() % 10 == 0)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
                 if (p.getX() < SOLO_LUA) continue; // gravidade baixa só na Lua
