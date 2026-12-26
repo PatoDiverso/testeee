@@ -16,6 +16,10 @@ public class IncursaoClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(
+                NaveRenderer.CAMADA, NaveModel::getTexturedModelData);
+        net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
+                com.exemplo.incursao.NaveVoadora.TIPO, NaveRenderer::new);
         WorldRenderEvents.AFTER_SETUP.register(ctx -> {
             if (ctx.world().getRegistryKey().getValue().toString().equals("incursao:arquivo")) ceuVerde(ctx);
         });

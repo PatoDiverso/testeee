@@ -107,6 +107,7 @@ public final class Missao {
                 if (aberta && !la && naveAqui == null && world.getRegistryKey() == World.OVERWORLD) {
                     naveAqui = pos.up();
                     construir(p.getServerWorld(), naveAqui, antesAqui);
+                    NaveVoadora.garantir(p.getServerWorld(), naveAqui);
                     item.decrement(1);
                 } else p.sendMessage(Text.literal("§7A nave só pode ser montada na sua Terra, durante uma incursão, e uma vez."), true);
                 return ActionResult.FAIL;
@@ -130,6 +131,15 @@ public final class Missao {
             p.playerScreenHandler.syncState();
             return ActionResult.FAIL;
         });
+    }
+
+    /** Chamado quando a nave pilotada passa da altura do espaço. */
+    static boolean decolarDaNave(ServerPlayerEntity p) {
+        boolean la = p.getWorld().getRegistryKey() == OUTRA;
+        if (!aberta || (!la && p.getWorld().getRegistryKey() != World.OVERWORLD) || viagens.containsKey(p.getUuid()))
+            return false;
+        decolar(p, la);
+        return true;
     }
 
     private static void decolar(ServerPlayerEntity p, boolean voltando) {
@@ -160,12 +170,14 @@ public final class Missao {
             if (p == null || !p.isAlive()) continue;
             if (p.getWorld() == la) {
                 voltar(server, p);
+                if (naveAqui != null) NaveVoadora.garantir(aqui, naveAqui);
                 if (plantada) Incursao.plantarBomba(server, p);
                 continue;
             }
             if (naveLa == null) preparar(la);
             while (!ruinas.isEmpty()) arruinar(la); // nada intacto na chegada
             p.teleport(la, naveLa.getX() + 1.5, naveLa.getY(), naveLa.getZ() + 0.5, p.getYaw(), 0);
+            NaveVoadora.garantir(la, naveLa);
             guardar(la, p);
         }
         if (relogio % 20 == 0) { // o console volta se for destruído
@@ -261,6 +273,8 @@ public final class Missao {
             antesLa.forEach(la::setBlockState);
         }
         antesAqui.forEach(server.getOverworld()::setBlockState);
+        for (ServerWorld m : new ServerWorld[]{server.getOverworld(), la})
+            if (m != null) m.getEntitiesByType(NaveVoadora.TIPO, e -> true).forEach(Entity::discard);
         antesLa.clear();
         antesAqui.clear();
         naveAqui = naveLa = minhaBomba = null;
