@@ -17,6 +17,7 @@ public class IncursaoClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         EspacoCliente.registrar();
+        TelaMachado.registrar();
         net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(
                 NaveRenderer.CAMADA, NaveModel::getTexturedModelData);
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(

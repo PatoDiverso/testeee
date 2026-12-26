@@ -28,7 +28,8 @@ final class Viagem {
     static final String NO_ESPACO = "incursao_preso_espaco", NA_OUTRA = "incursao_preso_outra";
     private static final RegistryKey<World> ARQUIVO = chave("arquivo"), ESPACO = chave("espaco");
     private static final BlockPos CORACAO_POS = new BlockPos(0, 101, 14);
-    private static Item machado, coracao;
+    static Item machado;
+    private static Item coracao;
 
     private static RegistryKey<World> chave(String n) {
         return RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", n));
@@ -41,6 +42,7 @@ final class Viagem {
     static void registrar() {
         machado = item("machado");
         coracao = item("coracao");
+        Poderes.registrar();
         // nas abas do criativo, para aparecerem também no JEI
         net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(net.minecraft.item.ItemGroups.TOOLS)
                 .register(aba -> {
@@ -53,10 +55,8 @@ final class Viagem {
             ItemStack s = player.getStackInHand(hand);
             if (world.isClient || !s.isOf(machado) || !(player instanceof ServerPlayerEntity p))
                 return TypedActionResult.pass(s);
-            if (world.getRegistryKey() == World.OVERWORLD) irAoArquivo(p);
-            else if (world.getRegistryKey() == ARQUIVO) voltarDoArquivo(p);
-            else p.sendMessage(Text.literal("§7A Bifrost não responde. Não há caminho de volta."), true);
-            p.getItemCooldownManager().set(machado, 100);
+            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, new Identifier("incursao", "abrir_machado"),
+                    net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create());
             return TypedActionResult.success(s);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
@@ -116,6 +116,12 @@ final class Viagem {
                             new org.joml.Vector3f(cor[0], cor[1], cor[2]), 4f), true,
                     Math.cos(g) * d, y, Math.sin(g) * d, 6, 4, 2.5, 4, 0);
         }
+    }
+
+    static void viajar(ServerPlayerEntity p) {
+        if (p.getWorld().getRegistryKey() == World.OVERWORLD) irAoArquivo(p);
+        else if (p.getWorld().getRegistryKey() == ARQUIVO) voltarDoArquivo(p);
+        else p.sendMessage(Text.literal("§7A Bifrost não responde. Não há caminho de volta."), true);
     }
 
     private static void irAoArquivo(ServerPlayerEntity p) {
