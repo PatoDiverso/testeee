@@ -1,14 +1,16 @@
 package com.exemplo.incursao;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.PacketByteBuf;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LightningEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
-import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -22,7 +24,6 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.world.World;
-import org.joml.Vector3f;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
@@ -32,49 +33,70 @@ import java.util.UUID;
 
 /** Poderes do Machado da Bifrost. */
 final class Poderes {
-    // recarga em segundos: raio, salto, rajada, tempestade, teleporte
-    private static final int[] RECARGA = {3, 6, 5, 60, 5};
+    // ordem: 0 raio, 1 salto, 2 feixe, 3 tempestade, 4 bifrost. Recarga em segundos (o feixe usa energia).
+    private static final int[] RECARGA = {3, 6, 0, 60, 5};
     private static final Map<UUID, long[]> PRONTO = new HashMap<>();
+    private static final int CARGA_MAX = 60, ENERGIA_MAX = 100;
+    private static final Map<UUID, Estado> ESTADOS = new HashMap<>();
 
-    private static final int CARGA_MAX = 60; // 3 segundos segurando shift
-    private static final Map<UUID, int[]> CARGA = new HashMap<>(); // {carga, último tick agachado}
-    private static final Map<UUID, float[]> SALTO = new HashMap<>(); // {ticks no ar, multiplicador}
+    private static final class Estado {
+        int poder, carga, agachado, energia = ENERGIA_MAX, feixe = -100;
+        float forcaFeixe = 1;
+        float[] salto; // {ticks no ar, multiplicador}
+    }
+
+    private static Estado estado(ServerPlayerEntity p) {
+        return ESTADOS.computeIfAbsent(p.getUuid(), k -> new Estado());
+    }
 
     static void registrar() {
         ServerTickEvents.END_SERVER_TICK.register(Poderes::tick);
+        // 0 troca de poder, 1 segurando o botão do feixe, 5 Árvore da Vida, 6 mundo normal
         ServerPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "poder"), (server, p, handler, buf, sender) -> {
             int n = buf.readInt();
-            server.execute(() -> usar(p, n));
+            server.execute(() -> {
+                if (!p.isAlive() || p.isSpectator() || !segura(p)) return;
+                Estado e = estado(p);
+                if (n == 0) e.poder = (e.poder + 1) % 5;
+                else if (n == 1 && e.poder == 2) e.feixe = -1; // o tick anota o momento
+                else if ((n == 5 || n == 6) && pronto(p, 4)) {
+                    if (p.getWorld().getRegistryKey().equals(World.OVERWORLD) == (n == 5)) Viagem.viajar(p);
+                    else p.sendMessage(Text.literal("§7A Bifrost não leva até lá daqui."), true);
+                }
+            });
         });
     }
 
-    private static void usar(ServerPlayerEntity p, int n) {
-        // 0-3 ataques, 4 pulo curto, 5 Árvore da Vida, 6 mundo normal
-        if (n < 0 || n > 6 || !p.isAlive() || p.isSpectator() || !segura(p)) return;
-        int r = Math.min(n, 4); // os três teleportes dividem a recarga
+    /** Se a recarga acabou, começa outra e devolve true. */
+    private static boolean pronto(ServerPlayerEntity p, int n) {
         long agora = System.currentTimeMillis();
-        long[] pronto = PRONTO.computeIfAbsent(p.getUuid(), k -> new long[RECARGA.length]);
-        if (agora < pronto[r]) {
-            p.sendMessage(Text.literal("§7Recarregando: " + ((pronto[r] - agora) / 1000 + 1) + "s"), true);
+        long[] quando = PRONTO.computeIfAbsent(p.getUuid(), k -> new long[RECARGA.length]);
+        if (agora < quando[n]) return false;
+        quando[n] = agora + RECARGA[n] * 1000L;
+        return true;
+    }
+
+    private static float gastarCarga(Estado e) {
+        float forca = 1 + e.carga / (float) CARGA_MAX;
+        e.carga = 0;
+        return forca;
+    }
+
+    /** Botão direito com o machado. */
+    static void usar(ServerPlayerEntity p) {
+        Estado e = estado(p);
+        if (p.isSpectator() || e.poder == 2) return; // o feixe é segurado, ver tick
+        if (e.poder == 4 && p.isSneaking()) {
+            ServerPlayNetworking.send(p, new Identifier("incursao", "destinos"), PacketByteBufs.create());
             return;
         }
-        pronto[r] = agora + RECARGA[r] * 1000L;
+        if (!pronto(p, e.poder)) return;
         ServerWorld w = (ServerWorld) p.getWorld();
-        float forca = 1;
-        if (n < 4) { // ataques gastam a carga: até o dobro de dano
-            int[] c = CARGA.remove(p.getUuid());
-            if (c != null) forca += c[0] / (float) CARGA_MAX;
-        }
-        switch (n) {
-            case 0 -> raio(p, w, forca);
-            case 1 -> salto(p, forca);
-            case 2 -> rajada(p, w, forca);
-            case 3 -> tempestade(p, w, forca);
-            case 4 -> piscar(p, w);
-            default -> {
-                if (w.getRegistryKey().equals(World.OVERWORLD) == (n == 5)) Viagem.viajar(p);
-                else p.sendMessage(Text.literal("§7A Bifrost não leva até lá daqui."), true);
-            }
+        switch (e.poder) {
+            case 0 -> raio(p, w, gastarCarga(e));
+            case 1 -> salto(p, gastarCarga(e));
+            case 3 -> tempestade(p, w, gastarCarga(e));
+            default -> piscar(p, w);
         }
     }
 
@@ -85,33 +107,60 @@ final class Poderes {
     private static void tick(MinecraftServer server) {
         int agora = server.getTicks();
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-            UUID id = p.getUuid();
-            ServerWorld w = (ServerWorld) p.getWorld();
-            int[] c = CARGA.get(id);
-            if (p.isSneaking() && p.isAlive() && segura(p)) {
-                if (c == null) CARGA.put(id, c = new int[2]);
-                c[0] = Math.min(CARGA_MAX, c[0] + 1);
-                c[1] = agora;
-                if (agora % 4 == 0) {
-                    int barras = c[0] * 10 / CARGA_MAX;
-                    p.sendMessage(Text.literal("§bCarga " + "■".repeat(barras) + "§8" + "■".repeat(10 - barras)), true);
-                    particulas(w, ParticleTypes.ELECTRIC_SPARK, p.getPos().add(0, 1, 0), 2 + barras, 0.5);
-                }
-            } else if (c != null && Math.abs(agora - c[1]) > 200) CARGA.remove(id); // a carga dura 10s
-
-            float[] s = SALTO.get(id);
-            if (s == null) continue;
-            s[0]++;
-            p.fallDistance = 0;
-            if (!p.isAlive() || s[0] > 100) SALTO.remove(id);
-            else if (s[0] > 5 && p.isOnGround()) {
-                SALTO.remove(id);
-                impacto(p, w, s[1]);
-            } else if (s[0] == 12) { // mergulha de volta
-                p.setVelocity(p.getVelocity().x, -1.6, p.getVelocity().z);
-                p.velocityModified = true;
+            Estado e = ESTADOS.get(p.getUuid());
+            if (e == null) {
+                if (!segura(p)) continue;
+                e = estado(p);
             }
+            ServerWorld w = (ServerWorld) p.getWorld();
+            boolean vivo = p.isAlive() && !p.isSpectator(), naMao = vivo && segura(p);
+
+            if (naMao && p.isSneaking() && e.poder != 4) {
+                e.carga = Math.min(CARGA_MAX, e.carga + 1);
+                e.agachado = agora;
+                if (agora % 3 == 0) { // faíscas em volta do corpo
+                    Vec3d a = p.getPos().add(w.random.nextDouble() - 0.5, w.random.nextDouble() * 2,
+                            w.random.nextDouble() - 0.5);
+                    arco(w, a, a.add(0, 0.8, 0), cor(1 + e.carga / (float) CARGA_MAX), 3);
+                }
+            } else if (Math.abs(agora - e.agachado) > 200) e.carga = 0; // a carga dura 10s
+
+            if (e.feixe == -1) e.feixe = agora;
+            if (naMao && e.poder == 2 && Math.abs(agora - e.feixe) <= 3 && e.energia > 0) {
+                if (e.carga > 0) e.forcaFeixe = gastarCarga(e);
+                e.energia--;
+                feixe(p, w, e.forcaFeixe, agora);
+            } else if (Math.abs(agora - e.feixe) > 3) {
+                e.forcaFeixe = 1;
+                if (agora % 2 == 0) e.energia = Math.min(ENERGIA_MAX, e.energia + 1);
+            }
+
+            if (e.salto != null) {
+                e.salto[0]++;
+                p.fallDistance = 0;
+                if (!vivo || e.salto[0] > 100) e.salto = null;
+                else if (e.salto[0] > 5 && (p.isOnGround() || p.isTouchingWater())) {
+                    impacto(p, w, e.salto[1]);
+                    e.salto = null;
+                } else if (e.salto[0] == 12) { // mergulha de volta
+                    p.setVelocity(p.getVelocity().x, -1.6, p.getVelocity().z);
+                    p.velocityModified = true;
+                }
+            }
+
+            if (naMao && agora % 2 == 0) enviarEstado(p, e);
         }
+    }
+
+    private static void enviarEstado(ServerPlayerEntity p, Estado e) {
+        PacketByteBuf buf = PacketByteBufs.create();
+        buf.writeInt(e.poder);
+        buf.writeInt(e.carga * 100 / CARGA_MAX);
+        buf.writeInt(e.energia * 100 / ENERGIA_MAX);
+        long[] quando = PRONTO.get(p.getUuid());
+        for (int i = 0; i < RECARGA.length; i++)
+            buf.writeInt(quando == null ? 0 : (int) Math.max(0, (quando[i] - System.currentTimeMillis() + 999) / 1000));
+        ServerPlayNetworking.send(p, new Identifier("incursao", "estado"), buf);
     }
 
     private static List<LivingEntity> monstros(ServerWorld w, Box area) {
@@ -139,25 +188,31 @@ final class Poderes {
         w.spawnEntity(l);
     }
 
-    /** Linha quebrada de faíscas entre dois pontos. Azul; roxa quando carregada. */
-    private static void arco(ServerWorld w, Vec3d de, Vec3d ate, boolean carregado) {
-        DustParticleEffect cor = new DustParticleEffect(
-                carregado ? new Vector3f(0.65f, 0.2f, 1f) : new Vector3f(0.3f, 0.55f, 1f), 1f);
-        int trechos = (int) Math.ceil(de.distanceTo(ate) / 2) + 1;
-        Vec3d antes = de;
-        for (int i = 1; i <= trechos; i++) {
-            Vec3d ponto = de.lerp(ate, i / (double) trechos);
-            if (i < trechos) ponto = ponto.add(w.random.nextDouble() - 0.5, w.random.nextDouble() - 0.5,
-                    w.random.nextDouble() - 0.5);
-            for (double f = 0; f < 1; f += 0.15) particulas(w, cor, antes.lerp(ponto, f), 1, 0.03);
-            particulas(w, ParticleTypes.ELECTRIC_SPARK, ponto, 3, 0.2);
-            antes = ponto;
+    private static int cor(float forca) {
+        return forca > 1.5f ? 0xA040FF : 0x3C78FF; // roxo quando carregado
+    }
+
+    /** Pede aos clientes por perto que desenhem um raio entre dois pontos. */
+    private static void arco(ServerWorld w, Vec3d de, Vec3d ate, int cor, int duracao) {
+        for (ServerPlayerEntity p : PlayerLookup.around(w, de, 128)) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeDouble(de.x);
+            buf.writeDouble(de.y);
+            buf.writeDouble(de.z);
+            buf.writeDouble(ate.x);
+            buf.writeDouble(ate.y);
+            buf.writeDouble(ate.z);
+            buf.writeInt(cor);
+            buf.writeInt(duracao);
+            ServerPlayNetworking.send(p, new Identifier("incursao", "arco"), buf);
         }
     }
 
     private static void raio(ServerPlayerEntity p, ServerWorld w, float forca) {
         Vec3d alvo = p.raycast(40, 0, false).getPos();
         relampago(w, alvo);
+        arco(w, alvo.add(0, 30, 0), alvo, cor(forca), 8);
+        arco(w, p.getEyePos().add(p.getRotationVector()).add(0, -0.3, 0), alvo, cor(forca), 6);
         for (LivingEntity e : monstros(w, new Box(alvo, alvo).expand(3 * forca))) ferir(p, e, 14 * forca);
     }
 
@@ -165,7 +220,7 @@ final class Poderes {
         Vec3d olhar = p.getRotationVector();
         p.setVelocity(olhar.x * 0.9, 1.0, olhar.z * 0.9);
         p.velocityModified = true;
-        SALTO.put(p.getUuid(), new float[]{0, forca});
+        estado(p).salto = new float[]{0, forca};
     }
 
     private static void impacto(ServerPlayerEntity p, ServerWorld w, float forca) {
@@ -174,7 +229,7 @@ final class Poderes {
         som(p, SoundEvents.ENTITY_GENERIC_EXPLODE);
         for (int i = 0; i < 8; i++) {
             double g = i * Math.PI / 4;
-            arco(w, p.getPos().add(0, 0.2, 0), p.getPos().add(Math.cos(g) * 6, 0.2, Math.sin(g) * 6), forca > 1.5f);
+            arco(w, p.getPos().add(0, 0.3, 0), p.getPos().add(Math.cos(g) * 6, 0.3, Math.sin(g) * 6), cor(forca), 10);
         }
         for (LivingEntity e : monstros(w, p.getBoundingBox().expand(6, 3, 6))) {
             ferir(p, e, (e.squaredDistanceTo(p) <= 6.25 ? 18 : 8) * forca); // acerto em cheio até 2,5 blocos
@@ -182,24 +237,32 @@ final class Poderes {
         }
     }
 
-    private static void rajada(ServerPlayerEntity p, ServerWorld w, float forca) {
+    /** Um tick de feixe: desenha a cada 2 ticks e fere a cada 10. */
+    private static void feixe(ServerPlayerEntity p, ServerWorld w, float forca, int agora) {
         Vec3d olho = p.getEyePos(), olhar = p.getRotationVector();
         double alcance = olho.distanceTo(p.raycast(20, 0, false).getPos()); // para na parede
-        java.util.Set<LivingEntity> atingidos = new java.util.HashSet<>();
-        for (double d = 1; d <= alcance; d++) {
-            Vec3d v = olho.add(olhar.multiply(d));
-            atingidos.addAll(monstros(w, new Box(v, v).expand(1)));
+        Vec3d fim = olho.add(olhar.multiply(alcance));
+        if (agora % 2 == 0) {
+            Vec3d inicio = olho.add(olhar).add(0, -0.35, 0);
+            for (int i = 0; i < 3; i++) arco(w, inicio, fim, cor(forca), 3);
+            particulas(w, ParticleTypes.ELECTRIC_SPARK, fim, 6, 0.3);
         }
-        Vec3d inicio = olho.add(olhar).add(0, -0.3, 0), fim = olho.add(olhar.multiply(alcance));
-        for (int i = 0; i < 3; i++) arco(w, inicio, fim, forca > 1.5f);
-        for (LivingEntity e : atingidos) ferir(p, e, 10 * forca);
-        som(p, SoundEvents.ITEM_TRIDENT_THUNDER);
+        if (agora % 10 == 0) {
+            java.util.Set<LivingEntity> atingidos = new java.util.HashSet<>();
+            for (double d = 1; d <= alcance; d++) {
+                Vec3d v = olho.add(olhar.multiply(d));
+                atingidos.addAll(monstros(w, new Box(v, v).expand(1)));
+            }
+            for (LivingEntity alvo : atingidos) ferir(p, alvo, 5 * forca);
+            som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT);
+        }
     }
 
     private static void tempestade(ServerPlayerEntity p, ServerWorld w, float forca) {
         for (LivingEntity e : monstros(w, p.getBoundingBox().expand(16, 8, 16))) {
             relampago(w, e.getPos());
-            arco(w, p.getEyePos(), e.getPos().add(0, 1, 0), forca > 1.5f);
+            arco(w, e.getPos().add(0, 30, 0), e.getPos(), cor(forca), 12);
+            arco(w, p.getEyePos(), e.getPos().add(0, 1, 0), cor(forca), 12);
             ferir(p, e, 30 * forca);
         }
         particulas(w, ParticleTypes.ELECTRIC_SPARK, p.getPos().add(0, 1, 0), 200, 4);
@@ -216,16 +279,13 @@ final class Poderes {
         }
         if (!w.isSpaceEmpty(p, p.getBoundingBox().offset(destino.subtract(p.getPos())))) {
             p.sendMessage(Text.literal("§7Não há espaço ali."), true);
-            PRONTO.get(p.getUuid())[4] = 0;
+            PRONTO.get(p.getUuid())[4] = 0; // não gasta a recarga
             return;
         }
-        float[][] cores = {{1, 0.1f, 0.1f}, {1, 0.55f, 0}, {1, 1, 0.1f}, {0.1f, 1, 0.2f}, {0.1f, 0.8f, 1}, {0.7f, 0.2f, 1}};
+        int[] cores = {0xFF2020, 0xFF9000, 0xFFFF20, 0x20FF40, 0x20C0FF, 0xB030FF};
         Vec3d origem = p.getPos().add(0, 0.2, 0);
-        for (int i = 0; i < cores.length; i++) {
-            DustParticleEffect cor = new DustParticleEffect(new Vector3f(cores[i][0], cores[i][1], cores[i][2]), 1.2f);
-            for (double f = 0; f <= 1; f += 0.03)
-                particulas(w, cor, origem.lerp(destino, f).add(0, i * 0.18, 0), 1, 0.05);
-        }
+        for (int i = 0; i < cores.length; i++)
+            arco(w, origem.add(0, i * 0.25, 0), destino.add(0, i * 0.25, 0), cores[i], 15);
         p.teleport(w, destino.x, destino.y, destino.z, p.getYaw(), p.getPitch());
         p.fallDistance = 0;
         som(p, SoundEvents.ENTITY_ENDERMAN_TELEPORT);

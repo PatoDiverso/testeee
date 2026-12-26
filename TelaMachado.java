@@ -1,70 +1,194 @@
 package com.exemplo.incursao.client;
 
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.Vec3d;
+import org.joml.Matrix4f;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** Lado do cliente do Machado da Bifrost: tecla, barra de poderes, destinos e desenho dos raios. */
 final class TelaMachado extends Screen {
     // a ordem precisa ser a mesma de Poderes
-    private static final String[] NOMES = {"Raio", "Salto Trovejante", "Rajada Elétrica",
-            "§6ESPECIAL: Tempestade", "§bBifrost (shift: destinos)"};
+    private static final String[] NOMES = {"Raio", "Salto Trovejante", "Feixe Elétrico", "Tempestade", "Bifrost"};
 
-    private TelaMachado() { super(Text.literal("Machado da Bifrost")); }
+    private static int poder, carga, energia = 100;
+    private static final int[] recargas = new int[5];
+    private static int relogio;
+
+    private record Arco(Vec3d de, Vec3d ate, int cor, int fim, long semente) {}
+    private static final List<Arco> ARCOS = new ArrayList<>();
+
+    private TelaMachado() { super(Text.literal("Destinos da Bifrost")); }
 
     static void registrar() {
-        ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "abrir_machado"),
+        KeyBinding trocar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Trocar poder do machado", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (!client.isPaused()) relogio++;
+            ARCOS.removeIf(a -> relogio >= a.fim());
+            while (trocar.wasPressed()) if (segura(client)) enviar(0);
+            if (segura(client) && poder == 2 && client.currentScreen == null && client.options.useKey.isPressed())
+                enviar(1);
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "estado"), (client, handler, buf, sender) -> {
+            int[] v = new int[8];
+            for (int i = 0; i < v.length; i++) v[i] = buf.readInt();
+            client.execute(() -> {
+                poder = v[0];
+                carga = v[1];
+                energia = v[2];
+                System.arraycopy(v, 3, recargas, 0, 5);
+            });
+        });
+        ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "destinos"),
                 (client, handler, buf, sender) -> client.execute(() -> client.setScreen(new TelaMachado())));
+        ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "arco"), (client, handler, buf, sender) -> {
+            Vec3d de = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            Vec3d ate = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            int cor = buf.readInt(), duracao = buf.readInt();
+            client.execute(() -> ARCOS.add(new Arco(de, ate, cor, relogio + duracao, new Random().nextLong())));
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ARCOS.clear());
+
+        HudRenderCallback.EVENT.register((g, delta) -> barra(g));
+        WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharRaios);
     }
 
-    private static void enviar(int poder) {
+    private static boolean segura(MinecraftClient client) {
+        if (client.player == null) return false;
+        var machado = Registries.ITEM.get(new Identifier("incursao", "machado"));
+        return client.player.getMainHandStack().isOf(machado) || client.player.getOffHandStack().isOf(machado);
+    }
+
+    private static void enviar(int acao) {
         PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeInt(poder);
+        buf.writeInt(acao);
         ClientPlayNetworking.send(new Identifier("incursao", "poder"), buf);
-        net.minecraft.client.MinecraftClient.getInstance().setScreen(null);
     }
 
-    private static final class Destinos extends Screen {
-        Destinos() { super(Text.literal("Destinos da Bifrost")); }
-
-        @Override
-        protected void init() {
-            addDrawableChild(ButtonWidget.builder(Text.literal("Árvore da Vida"), b -> enviar(5))
-                    .dimensions(width / 2 - 100, height / 2 - 24, 200, 20).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("Mundo normal"), b -> enviar(6))
-                    .dimensions(width / 2 - 100, height / 2, 200, 20).build());
+    private static void barra(DrawContext g) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!segura(client) || client.options.hudHidden) return;
+        ItemStack[] icones = {new ItemStack(Items.LIGHTNING_ROD), new ItemStack(Items.IRON_BOOTS),
+                new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL)};
+        int meio = g.getScaledWindowWidth() / 2, y = g.getScaledWindowHeight() - 92;
+        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
+        for (int i = 0; i < 5; i++) {
+            int x = meio - 59 + i * 24;
+            g.fill(x, y, x + 22, y + 22, 0xB0000820);
+            g.drawBorder(x, y, 22, 22, i == poder ? 0xFF7FD0FF : 0xFF304060);
+            g.drawItem(icones[i], x + 3, y + 3);
+            if (recargas[i] > 0) {
+                g.getMatrices().push();
+                g.getMatrices().translate(0, 0, 200); // por cima do ícone
+                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
+                g.drawCenteredTextWithShadow(client.textRenderer, recargas[i] + "s", x + 11, y + 7, 0xFFFFFFFF);
+                g.getMatrices().pop();
+            }
         }
-
-        @Override
-        public void render(DrawContext g, int x, int y, float delta) {
-            renderBackground(g);
-            g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 46, 0xFF7FE8FF);
-            super.render(g, x, y, delta);
+        g.fill(meio - 59, y + 24, meio + 59, y + 28, 0xB0000000); // carga do shift
+        g.fill(meio - 59, y + 24, meio - 59 + 118 * carga / 100, y + 28, carga > 50 ? 0xFFA040FF : 0xFF3C78FF);
+        if (poder == 2) { // energia do feixe
+            g.fill(meio - 59, y + 29, meio + 59, y + 32, 0xB0000000);
+            g.fill(meio - 59, y + 29, meio - 59 + 118 * energia / 100, y + 32, 0xFF7FE8FF);
         }
+    }
 
-        @Override
-        public boolean shouldPause() { return false; }
+    private static void desenharRaios(WorldRenderContext ctx) {
+        if (ARCOS.isEmpty() || ctx.consumers() == null) return;
+        Vec3d camera = ctx.camera().getPos();
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        VertexConsumer vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
+        for (Arco a : ARCOS) {
+            Random r = new Random(a.semente() + relogio / 2); // muda de forma: o raio tremula
+            Vec3d de = a.de().subtract(camera), ate = a.ate().subtract(camera);
+            List<Vec3d> pontos = new ArrayList<>();
+            pontos.add(de);
+            quebrar(pontos, de, ate, Math.min(2.5, de.distanceTo(ate) * 0.12), 5, r);
+            for (int i = 1; i < pontos.size(); i++) {
+                trecho(vc, m, pontos.get(i - 1), pontos.get(i), a.cor(), 1f);
+                if (r.nextInt(6) == 0) { // ramificação
+                    Vec3d ponta = pontos.get(i).add(r.nextGaussian() * 0.7, r.nextGaussian() * 0.7, r.nextGaussian() * 0.7);
+                    List<Vec3d> ramo = new ArrayList<>();
+                    ramo.add(pontos.get(i));
+                    quebrar(ramo, pontos.get(i), ponta, 0.3, 2, r);
+                    for (int j = 1; j < ramo.size(); j++) trecho(vc, m, ramo.get(j - 1), ramo.get(j), a.cor(), 0.5f);
+                }
+            }
+        }
+    }
+
+    /** Divide a linha ao meio várias vezes, desviando o ponto central cada vez menos. */
+    private static void quebrar(List<Vec3d> pontos, Vec3d de, Vec3d ate, double desvio, int nivel, Random r) {
+        if (nivel == 0) {
+            pontos.add(ate);
+            return;
+        }
+        Vec3d meio = de.lerp(ate, 0.5).add((r.nextDouble() - 0.5) * desvio,
+                (r.nextDouble() - 0.5) * desvio, (r.nextDouble() - 0.5) * desvio);
+        quebrar(pontos, de, meio, desvio / 2, nivel - 1, r);
+        quebrar(pontos, meio, ate, desvio / 2, nivel - 1, r);
+    }
+
+    /** Halo colorido e miolo branco, sempre virados para a câmera (que está na origem). */
+    private static void trecho(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, int cor, float escala) {
+        Vec3d lado = b.subtract(a).crossProduct(a).normalize();
+        faixa(vc, m, a, b, lado.multiply(0.14 * escala), cor, 70);
+        faixa(vc, m, a, b, lado.multiply(0.06 * escala), cor, 180);
+        faixa(vc, m, a, b, lado.multiply(0.02 * escala), 0xFFFFFF, 255);
+    }
+
+    private static void faixa(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, Vec3d l, int cor, int alfa) {
+        Vec3d[] q = {a.add(l), b.add(l), b.subtract(l), a.subtract(l)};
+        for (int i = 0; i < 8; i++) { // frente e verso
+            Vec3d v = q[i < 4 ? i : 7 - i];
+            vc.vertex(m, (float) v.x, (float) v.y, (float) v.z)
+                    .color(cor >> 16 & 255, cor >> 8 & 255, cor & 255, alfa).next();
+        }
     }
 
     @Override
     protected void init() {
-        for (int i = 0; i < NOMES.length; i++) {
-            int poder = i;
-            addDrawableChild(ButtonWidget.builder(Text.literal(NOMES[i]), botao -> {
-                if (poder == 4 && hasShiftDown()) client.setScreen(new Destinos());
-                else enviar(poder);
-            }).dimensions(width / 2 - 100, height / 2 - 55 + i * 24, 200, 20).build());
+        String[] destinos = {"Árvore da Vida", "Mundo normal"};
+        for (int i = 0; i < destinos.length; i++) {
+            int acao = 5 + i;
+            addDrawableChild(ButtonWidget.builder(Text.literal(destinos[i]), botao -> {
+                enviar(acao);
+                close();
+            }).dimensions(width / 2 - 100, height / 2 - 24 + i * 24, 200, 20).build());
         }
     }
 
     @Override
     public void render(DrawContext g, int x, int y, float delta) {
         renderBackground(g);
-        g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 76, 0xFF7FE8FF);
+        g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 46, 0xFF7FE8FF);
         super.render(g, x, y, delta);
     }
 

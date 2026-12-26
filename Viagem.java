@@ -55,8 +55,7 @@ final class Viagem {
             ItemStack s = player.getStackInHand(hand);
             if (world.isClient || !s.isOf(machado) || !(player instanceof ServerPlayerEntity p))
                 return TypedActionResult.pass(s);
-            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p, new Identifier("incursao", "abrir_machado"),
-                    net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create());
+            Poderes.usar(p);
             return TypedActionResult.success(s);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
