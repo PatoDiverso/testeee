@@ -43,6 +43,7 @@ final class EspacoCliente {
                 c.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_BACK);
             } else if (!agora && pilotando && antes != null) c.options.setPerspective(antes);
             pilotando = agora;
+            NaveVoadora.incursao = IncursaoClient.progresso;
             NaveVoadora.turbo = c.options.sprintKey.isPressed();
             while (dobra.wasPressed())
                 if (c.player != null && c.player.getVehicle() instanceof NaveVoadora n && n.noEspaco())
@@ -83,9 +84,13 @@ final class EspacoCliente {
         disco(b, m, SOL, 0.045f, 0xFFF4D0);
 
         if (cam.x >= 150000) // no chão da Lua, a sua Terra aparece no céu
+        {
             cubo(b, m, new Vector3f(20, 45, -60), 9, 0, 0);
+            float p = IncursaoClient.progresso; // a outra cresce no céu da Lua
+            if (p >= 0) cubo(b, m, new Vector3f(-30, 40, -60), 1.5f + 10 * p, 1, 0);
+        }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
-        todos.addAll(List.of(Cosmos.CORPOS));
+        todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso)));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -95,6 +100,7 @@ final class EspacoCliente {
             float lado = (float) (c.raio() * k);
             if (c.tipo() < 3) {
                 cubo(b, m, o, lado, c.tipo(), 0);
+                if (c.tipo() < 2) cubo(b, m, o, lado * 1.035f, 4, c.tipo() * 5); // nuvens
                 continue;
             }
             // asteroide: um bloco grande com pedaços grudados
@@ -129,6 +135,7 @@ final class EspacoCliente {
     private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, int tipo, int semente) {
         int lados = tipo == 3 ? 4 : 40;
         Vector3f p = new Vector3f();
+        float dano = Math.max(0, IncursaoClient.progresso);
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, sinal = face % 2 * 2 - 1;
             if (c.get(eixo) * sinal + r >= 0) continue;
@@ -138,7 +145,12 @@ final class EspacoCliente {
                     p.setComponent(eixo, sinal);
                     p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / lados - 1);
                     p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / lados - 1);
-                    int cor = cor(p, tipo, Math.floorMod((i * 73 + j * 179 + face * 283 + semente) ^ (i * j * 7), 11));
+                    if (tipo == 4 && Math.sin(p.x * 7 + semente) + Math.sin(p.y * 9 - p.z * 5)
+                            + Math.sin(p.z * 8 + p.x * 3) < 1.5) continue;
+                    int cor = tipo == 4 ? 0xE6E8EE : cor(p, tipo, Math.floorMod((i * 73 + j * 179 + face * 283 + semente) ^ (i * j * 7), 11));
+                    // rachaduras de lava se abrem nas duas Terras
+                    if (tipo < 2 && Math.abs(Math.sin(p.x * 6 + Math.sin(p.y * 9)) + Math.sin(p.z * 7 + Math.sin(p.x * 8)))
+                            < dano * dano * 0.22f) cor = 0xFF5A14;
                     for (int k = 0; k < 4; k++) {
                         Vector3f q = new Vector3f();
                         q.setComponent(eixo, sinal);
@@ -185,12 +197,12 @@ final class EspacoCliente {
         double vel = new Vec3d(n.getX() - n.prevX, n.getY() - n.prevY, n.getZ() - n.prevZ).length() * 20;
         g.drawTextWithShadow(mc.textRenderer, Math.round(vel) + " m/s", w / 2 - 90, h - 62, 0xFF7FE8FF);
         g.fill(w / 2 - 90, h - 51, w / 2 + 90, h - 49, 0x80101820);
-        g.fill(w / 2 - 90, h - 51, w / 2 - 90 + (int) Math.min(180, vel * 180 / 160), h - 49, 0xFF6FE090);
+        g.fill(w / 2 - 90, h - 51, w / 2 - 90 + (int) Math.min(180, vel * 180 / 600), h - 49, 0xFF6FE090);
         if (!n.noEspaco()) {
             g.drawTextWithShadow(mc.textRenderer, "Altitude " + (int) n.getY() + " / 220", w / 2 + 2, h - 62, 0xFF7FE8FF);
             return;
         }
-        if (vel > 80) { // riscos de velocidade nas bordas
+        if (vel > 100) { // riscos de velocidade nas bordas
             Random r = new Random(n.age / 2);
             for (int i = 0; i < 40; i++) {
                 int y = r.nextInt(h), x = r.nextInt(w / 4), comp = 10 + r.nextInt(30);
@@ -202,18 +214,33 @@ final class EspacoCliente {
 
         Camera cam = mc.gameRenderer.getCamera();
         double f = h / 2.0 / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2);
-        for (Cosmos.Corpo c : Cosmos.CORPOS) {
+        float prog = IncursaoClient.progresso;
+        for (Cosmos.Corpo c : Cosmos.corpos(prog)) {
             Vec3d rel = c.pos().subtract(cam.getPos());
             Vector3f p = new Quaternionf(cam.getRotation()).conjugate()
                     .transform(new Vector3f((float) rel.x, (float) rel.y, (float) rel.z));
-            if (p.z <= 0) continue;
-            int x = (int) (w / 2.0 - p.x / p.z * f), y = (int) (h / 2.0 - p.y / p.z * f);
-            if (x < 0 || x > w || y < 0 || y > h) continue;
             int cor = c.tipo() == 1 ? 0xFFFF5A4A : 0xFF7FE8FF;
-            g.drawBorder(x - 8, y - 8, 16, 16, cor);
-            g.drawCenteredTextWithShadow(mc.textRenderer, c.nome(), x, y + 11, cor);
-            double km = Math.max(0, rel.length() - c.raio()) / 1000;
-            g.drawCenteredTextWithShadow(mc.textRenderer, String.format("%.1f km", km), x, y + 21, 0xFFAAAAAA);
+            String km = String.format("%.1f km", Math.max(0, rel.length() - c.raio()) / 1000);
+            double sx = p.z > 0 ? -p.x / p.z * f : 0, sy = p.z > 0 ? -p.y / p.z * f : 0;
+            boolean naTela = p.z > 0 && Math.abs(sx) < w / 2.0 - 10 && Math.abs(sy) < h / 2.0 - 10;
+            if (naTela) {
+                int x = (int) (w / 2.0 + sx), y = (int) (h / 2.0 + sy);
+                g.drawBorder(x - 8, y - 8, 16, 16, cor);
+                g.drawCenteredTextWithShadow(mc.textRenderer, c.nome(), x, y + 11, cor);
+                g.drawCenteredTextWithShadow(mc.textRenderer, km, x, y + 21, 0xFFAAAAAA);
+            } else { // fora da tela: indicador na borda, do lado para onde virar
+                double ang = Math.atan2(-p.y, -p.x);
+                int x = (int) (w / 2.0 + Math.cos(ang) * (w / 2.0 - 40));
+                int y = (int) (h / 2.0 + Math.sin(ang) * (h / 2.0 - 40));
+                g.fill(x - 3, y - 3, x + 3, y + 3, cor);
+                g.drawCenteredTextWithShadow(mc.textRenderer, c.nome() + " " + km, x, y + 6, cor);
+            }
+        }
+        if (prog >= 0) {
+            double entre = Cosmos.outra(prog).pos().distanceTo(Cosmos.CASA.pos()) - 600;
+            g.drawCenteredTextWithShadow(mc.textRenderer,
+                    String.format("Distância entre as Terras: %.1f km", Math.max(0, entre) / 1000),
+                    w / 2, 34, prog > 0.8f ? 0xFFFF5A4A : 0xFFFFC07A);
         }
     }
 }

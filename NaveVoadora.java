@@ -68,6 +68,8 @@ public class NaveVoadora extends Entity {
     public static boolean turbo;
     /** 1 sobe, -1 desce; definido pelo cliente. */
     public static float subir;
+    /** Andamento da incursão visto pelo cliente, para saber onde a outra Terra está. */
+    public static float incursao = -1;
 
     private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave) {}
     private static final Map<UUID, Espera> ESPERA = new HashMap<>();
@@ -85,7 +87,8 @@ public class NaveVoadora extends Entity {
                 // a nave vira suavemente para onde você olha
                 setYaw(getYaw() + MathHelper.wrapDegrees(p.getYaw() - getYaw()) * 0.25f);
                 setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.25f);
-                double max = noEspaco() ? (turbo ? 8 : 2.5) : (turbo ? 1.6 : 0.7);
+                double max = turbo ? 1.6 : 0.7;
+                if (noEspaco()) max = turbo ? hiper() : 3;
                 Vec3d alvo = Vec3d.fromPolar(getPitch(), getYaw()).multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
                         .add(Vec3d.fromPolar(0, getYaw() - 90).multiply(p.sidewaysSpeed * 0.6))
                         .add(0, subir * 0.7, 0);
@@ -103,6 +106,14 @@ public class NaveVoadora extends Entity {
         }
         if (getWorld().isClient) turbinas();
         else if (age > 40 && getControllingPassenger() instanceof ServerPlayerEntity p) viajar(p);
+    }
+
+    /** Turbo no espaço: até 600 m/s longe de tudo, freando sozinho perto de um planeta. */
+    private double hiper() {
+        double livre = Double.MAX_VALUE;
+        for (Cosmos.Corpo c : Cosmos.corpos(incursao))
+            livre = Math.min(livre, Cosmos.distanciaCubo(getPos(), c) - c.raio());
+        return MathHelper.clamp(livre / 50, 8, 30);
     }
 
     private void bater() {
@@ -139,7 +150,7 @@ public class NaveVoadora extends Entity {
             }
             boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
             if (!la && getWorld().getRegistryKey() != World.OVERWORLD) return;
-            transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.OUTRA : Cosmos.CASA));
+            transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoAtual()) : Cosmos.CASA));
             return;
         }
         if (Cosmos.distanciaCubo(getPos(), Cosmos.LUA) < Cosmos.LUA.raio() + 40) {
@@ -148,9 +159,9 @@ public class NaveVoadora extends Entity {
             transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
             return;
         }
-        for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.OUTRA}) {
+        for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.outra(Incursao.progressoAtual())}) {
             if (Cosmos.distanciaCubo(getPos(), c) > c.raio() + 40) continue;
-            boolean la = c == Cosmos.OUTRA;
+            boolean la = c.tipo() == 1;
             if (la && !Missao.aberta()) {
                 if (age % 40 == 0) p.sendMessage(Text.literal("§7A outra Terra só pode ser alcançada durante uma incursão."), true);
                 return;
@@ -258,7 +269,7 @@ public class NaveVoadora extends Entity {
             p.sendMessage(Text.literal("§7Sem incursão, não há rota até a outra Terra."), true);
             return;
         }
-        transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.CORPOS[destino]));
+        transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.corpos(Incursao.progressoAtual())[destino]));
     }
 
     @Override

@@ -56,6 +56,11 @@ public final class Incursao {
         return true;
     }
 
+    /** De 0 a 1 durante a incursão; -1 sem incursão. */
+    static float progressoAtual() {
+        return ativa && total > 0 ? Math.min(1f, (float) tempo / total) : -1f;
+    }
+
     static void tick(MinecraftServer server) {
         ServerWorld mundo = server.getOverworld();
         Random random = mundo.random;
@@ -259,7 +264,8 @@ public final class Incursao {
 
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             boolean ve = progresso >= 0 && (p.getWorld().getRegistryKey() == World.OVERWORLD
-                    || p.getWorld().getRegistryKey() == Missao.OUTRA);
+                    || p.getWorld().getRegistryKey() == Missao.OUTRA
+                    || p.getWorld().getRegistryKey() == Cosmos.ESPACO);
             if (ve) barra.addPlayer(p); else barra.removePlayer(p);
             PacketByteBuf buf = PacketByteBufs.create();
             buf.writeFloat(ve ? progresso : -1f);

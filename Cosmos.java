@@ -18,7 +18,7 @@ public final class Cosmos {
 
     // longe da nave do exílio
     public static final Corpo CASA = new Corpo("Sua Terra", new Vec3d(100000, 1000, 0), 300, 0);
-    public static final Corpo OUTRA = new Corpo("Outra Terra", new Vec3d(100000, 1400, -4000), 300, 1);
+    public static final Corpo OUTRA = new Corpo("Outra Terra", new Vec3d(100000, 2500, -30000), 300, 1);
     public static final Corpo LUA = new Corpo("Lua", new Vec3d(101500, 1300, -1300), 240, 2);
     public static final Corpo[] CORPOS = {CASA, OUTRA, LUA};
 
@@ -34,10 +34,31 @@ public final class Cosmos {
         }
     }
 
+    static { // cinturão no caminho até a outra Terra
+        Random r = new Random(3597);
+        for (int i = 0; i < 160; i++) {
+            double z = -4000 - r.nextDouble() * 24000;
+            Vec3d p = new Vec3d(100000 + r.nextGaussian() * 450, 1000 - z * 0.05 + r.nextGaussian() * 300, z);
+            ASTEROIDES.add(new Corpo("", p, 6 + Math.pow(r.nextDouble(), 3) * 70, 3));
+        }
+    }
+
     /** Distância "em cubo": os planetas são quadrados. */
     public static double distanciaCubo(Vec3d p, Corpo c) {
         Vec3d d = p.subtract(c.pos());
         return Math.max(Math.abs(d.x), Math.max(Math.abs(d.y), Math.abs(d.z)));
+    }
+
+    /** A outra Terra começa a 30 km e só para quando encosta na sua. */
+    public static Corpo outra(float progresso) {
+        double p = Math.max(0, Math.min(1, progresso));
+        double dist = 650 + (30000 - 650) * (1 - p);
+        Vec3d direcao = new Vec3d(0, 0.05, -1).normalize();
+        return new Corpo(OUTRA.nome(), CASA.pos().add(direcao.multiply(dist)), OUTRA.raio(), 1);
+    }
+
+    public static Corpo[] corpos(float progresso) {
+        return new Corpo[]{CASA, outra(progresso), LUA};
     }
 
     /** Ponto de chegada logo acima de um corpo, fora da zona de pouso. */
