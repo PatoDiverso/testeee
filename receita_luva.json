@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["RRR", "RSR", " R "], "key": {"R": {"item": "minecraft:red_wool"}, "S": {"item": "minecraft:string"}}, "result": {"item": "incursao:luva_vermelha"}}

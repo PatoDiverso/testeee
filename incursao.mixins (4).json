@@ -5,7 +5,8 @@
   "client": [
     "CeuMixin",
     "NeblinaMixin",
-    "CameraMixin"
+    "CameraMixin",
+    "LuvaMixin"
   ],
   "injectors": {
     "defaultRequire": 1

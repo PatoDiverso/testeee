@@ -23,6 +23,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
@@ -40,7 +41,7 @@ import java.util.Random;
 /** Lado do cliente do Machado da Bifrost: tecla, barra de poderes, destinos e desenho dos raios. */
 final class TelaMachado extends Screen {
     // a ordem precisa ser a mesma de Poderes
-    private static final String[] NOMES = {"Raio", "Salto Trovejante", "Feixe Elétrico", "Tempestade", "Bifrost", "Arremesso"};
+    static final String[] NOMES = {"Raio", "Salto Trovejante", "Feixe Elétrico", "Tempestade", "Bifrost", "Arremesso"};
 
     private static int poder, carga, energia = 100;
     private static final int[] recargas = new int[6];
@@ -54,7 +55,18 @@ final class TelaMachado extends Screen {
 
     private TelaMachado() { super(Text.literal("Destinos da Bifrost")); }
 
+    /** Canto direito: o chat fica à esquerda. Sobe se for bater na hotbar. */
+    static int hudX(DrawContext g) { return g.getScaledWindowWidth() - 77; }
+
+    static int hudY(DrawContext g) {
+        boolean cabe = g.getScaledWindowWidth() - 148 > g.getScaledWindowWidth() / 2 + 95;
+        return g.getScaledWindowHeight() - (cabe ? 36 : 92);
+    }
+
     static void registrar() {
+        OrdemAtaques.carregar(TelaOrdem.arquivo());
+        KeyBinding ordenar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Ordem dos ataques", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_O, "Machado da Bifrost"));
         KeyBinding trocar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Trocar poder (machado/teia)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
 
@@ -63,9 +75,12 @@ final class TelaMachado extends Screen {
             ARCOS.removeIf(a -> relogio >= a.fim());
             VOANDO.values().removeIf(v -> relogio - v.visto() > 2); // parou de chegar posição: sumiu
             while (trocar.wasPressed()) {
-                if (segura(client)) enviar(0);
-                else if (client.player != null) TeiaCliente.enviar(0); // mesma tecla para a teia
+                if (segura(client)) {
+                    poder = OrdemAtaques.proximo(OrdemAtaques.machado, poder);
+                    enviar(10 + poder);
+                } else TeiaCliente.trocar(client); // mesma tecla para a teia
             }
+            while (ordenar.wasPressed()) client.setScreen(new TelaOrdem());
             if (segura(client) && poder == 2 && client.currentScreen == null && client.options.useKey.isPressed())
                 enviar(1);
         });
@@ -86,14 +101,24 @@ final class TelaMachado extends Screen {
             Vec3d de = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
             Vec3d ate = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
             int cor = buf.readInt(), duracao = buf.readInt();
-            client.execute(() -> ARCOS.add(new Arco(de, ate, cor, relogio + duracao, new Random().nextLong())));
+            client.execute(() -> {
+                ARCOS.add(new Arco(de, ate, cor, relogio + duracao, new Random().nextLong()));
+                faiscas(client, ate, 4); // faíscas onde o raio bate
+            });
         });
         ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "machado_voo"), (client, handler, buf, sender) -> {
             UUID dono = buf.readUuid();
             Vec3d pos = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
             client.execute(() -> {
                 Voando v = VOANDO.get(dono);
-                VOANDO.put(dono, new Voando(v == null ? pos : v.agora(), pos, relogio));
+                Vec3d antes = v == null ? pos : v.agora();
+                VOANDO.put(dono, new Voando(antes, pos, relogio));
+                Random r = new Random();
+                ARCOS.add(new Arco(antes, pos, 0x3C78FF, relogio + 7, r.nextLong())); // rastro
+                for (int i = 0; i < 2; i++) // coroa de faíscas em volta da lâmina
+                    ARCOS.add(new Arco(pos, pos.add(r.nextGaussian() * 0.7, r.nextGaussian() * 0.7, r.nextGaussian() * 0.7),
+                            0x7FD0FF, relogio + 3, r.nextLong()));
+                faiscas(client, pos, 5);
             });
         });
         WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharMachados);
@@ -124,18 +149,18 @@ final class TelaMachado extends Screen {
         ItemStack[] icones = {new ItemStack(Items.LIGHTNING_ROD), new ItemStack(Items.IRON_BOOTS),
                 new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL),
                 new ItemStack(Registries.ITEM.get(new Identifier("incursao", "machado")))};
-        int meio = g.getScaledWindowWidth() / 2, y = g.getScaledWindowHeight() - 92;
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
+        int meio = hudX(g), y = hudY(g);
+        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.machado, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
         for (int i = 0; i < 6; i++) {
-            int x = meio - 71 + i * 24;
+            int x = meio - 71 + i * 24, k = OrdemAtaques.machado[i];
             g.fill(x, y, x + 22, y + 22, 0xB0000820);
-            g.drawBorder(x, y, 22, 22, i == poder ? 0xFF7FD0FF : 0xFF304060);
-            g.drawItem(icones[i], x + 3, y + 3);
-            if (recargas[i] > 0) {
+            g.drawBorder(x, y, 22, 22, k == poder ? 0xFF7FD0FF : 0xFF304060);
+            g.drawItem(icones[k], x + 3, y + 3);
+            if (recargas[k] > 0) {
                 g.getMatrices().push();
                 g.getMatrices().translate(0, 0, 200); // por cima do ícone
                 g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[i] + "s", x + 11, y + 7, 0xFFFFFFFF);
+                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
                 g.getMatrices().pop();
             }
         }
@@ -145,6 +170,14 @@ final class TelaMachado extends Screen {
             g.fill(meio - 71, y + 29, meio + 71, y + 32, 0xB0000000);
             g.fill(meio - 71, y + 29, meio - 71 + 142 * energia / 100, y + 32, 0xFF7FE8FF);
         }
+    }
+
+    private static void faiscas(MinecraftClient client, Vec3d p, int quantas) {
+        if (client.world == null) return;
+        var r = client.world.random;
+        for (int i = 0; i < quantas; i++)
+            client.world.addParticle(ParticleTypes.ELECTRIC_SPARK, p.x, p.y, p.z,
+                    r.nextGaussian() * 0.6, r.nextGaussian() * 0.6, r.nextGaussian() * 0.6);
     }
 
     private static void desenharMachados(WorldRenderContext ctx) {
@@ -159,6 +192,7 @@ final class TelaMachado extends Screen {
             m.translate(p.x, p.y, p.z);
             m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((relogio + ctx.tickDelta()) * 60)); // gira deitado
             m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90));
+            m.scale(1.6f, 1.6f, 1.6f);
             client.getItemRenderer().renderItem(machado, ModelTransformationMode.FIXED,
                     LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV, m, ctx.consumers(), client.world, 0);
             m.pop();
@@ -173,17 +207,18 @@ final class TelaMachado extends Screen {
         for (Arco a : ARCOS) {
             Random r = new Random(a.semente() + relogio / 2); // muda de forma: o raio tremula
             Vec3d de = a.de().subtract(camera), ate = a.ate().subtract(camera);
+            float brilho = Math.min(1f, (a.fim() - relogio) / 4f);
             List<Vec3d> pontos = new ArrayList<>();
             pontos.add(de);
             quebrar(pontos, de, ate, Math.min(2.5, de.distanceTo(ate) * 0.12), 5, r);
             for (int i = 1; i < pontos.size(); i++) {
-                trecho(vc, m, pontos.get(i - 1), pontos.get(i), a.cor(), 1f);
-                if (r.nextInt(6) == 0) { // ramificação
+                trecho(vc, m, pontos.get(i - 1), pontos.get(i), a.cor(), 1f, brilho);
+                if (r.nextInt(4) == 0) { // ramificação
                     Vec3d ponta = pontos.get(i).add(r.nextGaussian() * 0.7, r.nextGaussian() * 0.7, r.nextGaussian() * 0.7);
                     List<Vec3d> ramo = new ArrayList<>();
                     ramo.add(pontos.get(i));
                     quebrar(ramo, pontos.get(i), ponta, 0.3, 2, r);
-                    for (int j = 1; j < ramo.size(); j++) trecho(vc, m, ramo.get(j - 1), ramo.get(j), a.cor(), 0.5f);
+                    for (int j = 1; j < ramo.size(); j++) trecho(vc, m, ramo.get(j - 1), ramo.get(j), a.cor(), 0.5f, brilho);
                 }
             }
         }
@@ -202,11 +237,12 @@ final class TelaMachado extends Screen {
     }
 
     /** Halo colorido e miolo branco, sempre virados para a câmera (que está na origem). */
-    private static void trecho(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, int cor, float escala) {
+    private static void trecho(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, int cor, float escala, float brilho) {
         Vec3d lado = b.subtract(a).crossProduct(a).normalize();
-        faixa(vc, m, a, b, lado.multiply(0.14 * escala), cor, 70);
-        faixa(vc, m, a, b, lado.multiply(0.06 * escala), cor, 180);
-        faixa(vc, m, a, b, lado.multiply(0.02 * escala), 0xFFFFFF, 255);
+        faixa(vc, m, a, b, lado.multiply(0.36 * escala), cor, (int) (28 * brilho));
+        faixa(vc, m, a, b, lado.multiply(0.15 * escala), cor, (int) (80 * brilho));
+        faixa(vc, m, a, b, lado.multiply(0.065 * escala), cor, (int) (190 * brilho));
+        faixa(vc, m, a, b, lado.multiply(0.025 * escala), 0xFFFFFF, (int) (255 * brilho));
     }
 
     static void faixa(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, Vec3d l, int cor, int alfa) {

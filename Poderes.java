@@ -54,13 +54,13 @@ final class Poderes {
 
     static void registrar() {
         ServerTickEvents.END_SERVER_TICK.register(Poderes::tick);
-        // 0 troca de poder, 1 segurando o botão do feixe, 5 Árvore da Vida, 6 mundo normal
+        // 10+ escolhe o poder, 1 segurando o botão do feixe, 5 Árvore da Vida, 6 mundo normal
         ServerPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "poder"), (server, p, handler, buf, sender) -> {
             int n = buf.readInt();
             server.execute(() -> {
                 if (!p.isAlive() || p.isSpectator() || !segura(p)) return;
                 Estado e = estado(p);
-                if (n == 0) e.poder = (e.poder + 1) % RECARGA.length;
+                if (n >= 10 && n < 10 + RECARGA.length) e.poder = n - 10;
                 else if (n == 1 && e.poder == 2) e.feixe = -1; // o tick anota o momento
                 else if ((n == 5 || n == 6) && pronto(p, 4)) {
                     if (p.getWorld().getRegistryKey().equals(World.OVERWORLD) == (n == 5)) Viagem.viajar(p);
@@ -221,7 +221,12 @@ final class Poderes {
             if (!(caixa.contains(v.pos) || caixa.raycast(v.pos, prox).isPresent()) || !v.atingidos.add(m.getUuid()))
                 continue;
             ferir(p, m, 12 * v.forca);
-            particulas(v.w, ParticleTypes.ELECTRIC_SPARK, m.getBoundingBox().getCenter(), 20, 0.4);
+            Vec3d centro = m.getBoundingBox().getCenter();
+            particulas(v.w, ParticleTypes.ELECTRIC_SPARK, centro, 20, 0.4);
+            particulas(v.w, ParticleTypes.FLASH, centro, 1, 0);
+            for (int i = 0; i < 6; i++) // estouro de raios no impacto
+                arco(v.w, centro, centro.add(Math.cos(i) * 1.8, v.w.random.nextDouble() * 1.6 - 0.8, Math.sin(i) * 1.8),
+                        cor(v.forca), 5);
             v.w.playSound(null, m.getBlockPos(), SoundEvents.ITEM_TRIDENT_HIT, SoundCategory.PLAYERS, 1f, 1f);
             if (v.forca > 1.5f && !v.voltando) { // carregado: quica para o próximo
                 prox = m.getBoundingBox().getCenter();

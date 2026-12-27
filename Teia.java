@@ -36,7 +36,9 @@ import java.util.UUID;
 public final class Teia {
     public static final Identifier ACAO = new Identifier("incursao", "teia");
     public static final Identifier ESTADO = new Identifier("incursao", "teia_estado");
-    private static final Item LANCADOR = new TrinketItem(new Item.Settings().maxCount(1));
+    private static final Item LANCADOR = new Item(new Item.Settings().maxCount(1)); // peça: só funciona na luva
+    private static final Item LUVA = new Item(new Item.Settings().maxCount(1));
+    public static final Item LUVA_TEIA = new TrinketItem(new Item.Settings().maxCount(1));
     // ordem: 0 balanço, 1 prender, 2 puxar inimigo, 3 explosão de teia, 4 chute de teia. Recarga em segundos.
     private static final int[] RECARGA = {1, 4, 4, 20, 8};
     private static final int CARGA_MAX = 60;
@@ -53,15 +55,21 @@ public final class Teia {
 
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "lancador_teia"), LANCADOR);
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(LANCADOR));
+        Registry.register(Registries.ITEM, new Identifier("incursao", "luva_vermelha"), LUVA);
+        Registry.register(Registries.ITEM, new Identifier("incursao", "luva_teia"), LUVA_TEIA);
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
+            g.add(LANCADOR);
+            g.add(LUVA);
+            g.add(LUVA_TEIA);
+        });
         ServerTickEvents.END_SERVER_TICK.register(Teia::tick);
-        // 0 troca de poder, 1 atira, 2 está balançando
+        // 10+ escolhe o poder, 1 atira, 2 está balançando
         ServerPlayNetworking.registerGlobalReceiver(ACAO, (server, p, handler, buf, sender) -> {
             int n = buf.readInt();
             server.execute(() -> {
                 if (!p.isAlive() || p.isSpectator() || !equipado(p)) return;
                 Estado e = ESTADOS.computeIfAbsent(p.getUuid(), k -> new Estado());
-                if (n == 0) e.poder = (e.poder + 1) % RECARGA.length;
+                if (n >= 10 && n < 10 + RECARGA.length) e.poder = n - 10;
                 else if (n == 1 && e.poder != 0) usar(p, e);
                 else if (n == 2 && e.poder == 0) { e.voo = 0; p.fallDistance = 0; } // o movimento é do cliente
             });
@@ -69,7 +77,7 @@ public final class Teia {
     }
 
     public static boolean equipado(PlayerEntity p) {
-        return TrinketsApi.getTrinketComponent(p).map(c -> c.isEquipped(LANCADOR)).orElse(false);
+        return TrinketsApi.getTrinketComponent(p).map(c -> c.isEquipped(LUVA_TEIA)).orElse(false);
     }
 
     private static void usar(ServerPlayerEntity p, Estado e) {

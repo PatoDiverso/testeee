@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["L", "G"], "key": {"L": {"item": "incursao:lancador_teia"}, "G": {"item": "incursao:luva_vermelha"}}, "result": {"item": "incursao:luva_teia"}}

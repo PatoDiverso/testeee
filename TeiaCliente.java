@@ -5,7 +5,11 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import dev.emi.trinkets.api.client.TrinketRendererRegistry;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.util.Arm;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -21,7 +25,7 @@ import net.minecraft.util.math.Vec3d;
 
 final class TeiaCliente {
     // a ordem precisa ser a mesma de Teia
-    private static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia"};
+    static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia"};
     private static final int[] recargas = new int[5];
     private static int poder, carga;
     private static Vec3d ancora;
@@ -42,6 +46,17 @@ final class TeiaCliente {
             });
         });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
+        TrinketRendererRegistry.registerRenderer(Teia.LUVA_TEIA, (stack, slot, modelo, matrizes, consumidores, luz,
+                entidade, a, b, c, d, e, f) -> {
+            if (modelo instanceof PlayerEntityModel<?> corpo && entidade instanceof AbstractClientPlayerEntity p)
+                LuvaModelo.desenhar(corpo, p, p.getMainArm() == Arm.RIGHT, matrizes, consumidores, luz);
+        });
+    }
+
+    static void trocar(MinecraftClient client) {
+        if (client.player == null || !Teia.equipado(client.player)) return;
+        poder = OrdemAtaques.proximo(OrdemAtaques.teia, poder);
+        enviar(10 + poder);
     }
 
     /** Botão direito com a mão vazia; no Balanço, segurar mantém a teia presa. */
@@ -131,18 +146,18 @@ final class TeiaCliente {
                 || !Teia.equipado(client.player)) return;
         ItemStack[] icones = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
                 new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};
-        int meio = g.getScaledWindowWidth() / 2, y = g.getScaledWindowHeight() - 92;
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
+        int meio = TelaMachado.hudX(g), y = TelaMachado.hudY(g);
+        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.teia, poder) + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
         for (int i = 0; i < 5; i++) {
-            int x = meio - 59 + i * 24;
+            int x = meio - 59 + i * 24, k = OrdemAtaques.teia[i];
             g.fill(x, y, x + 22, y + 22, 0xB0200000);
-            g.drawBorder(x, y, 22, 22, i == poder ? 0xFFFF6060 : 0xFF603030);
-            g.drawItem(icones[i], x + 3, y + 3);
-            if (recargas[i] > 0) {
+            g.drawBorder(x, y, 22, 22, k == poder ? 0xFFFF6060 : 0xFF603030);
+            g.drawItem(icones[k], x + 3, y + 3);
+            if (recargas[k] > 0) {
                 g.getMatrices().push();
                 g.getMatrices().translate(0, 0, 200); // por cima do ícone
                 g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[i] + "s", x + 11, y + 7, 0xFFFFFFFF);
+                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
                 g.getMatrices().pop();
             }
         }
