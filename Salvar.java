@@ -11,7 +11,6 @@ import net.minecraft.util.WorldSavePath;
 import net.minecraft.util.math.BlockPos;
 
 import java.io.File;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -19,7 +18,7 @@ import java.util.*;
 
 /**
  * Guarda a incursão em incursao.dat, na pasta do mundo.
- * Tipos: I int, Z boolean, P posição, S bloco, U uuid, M mudança (antes e depois).
+ * Tipos: I int, Z boolean, P posição, S bloco, U uuid.
  * Uma letra = valor único; "*X" = lista de X; duas letras = mapa.
  */
 final class Salvar {
@@ -27,7 +26,7 @@ final class Salvar {
         {"Incursao", "ativa:Z", "tempo:I", "total:I", "depois:I", "nucleo:P", "blocoOriginal:S", "invasores:*U"},
         {"Missao", "naveAqui:P", "naveLa:P", "minhaBomba:P", "aberta:Z", "plantada:Z", "guardas:*U",
                 "antesAqui:PS", "antesLa:PS"},
-        {"Melancolia", "mudancas:PM", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI"}
+        {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI"}
     };
 
     static void registrar() {
@@ -145,14 +144,7 @@ final class Salvar {
             case 'P': return NbtLong.of(((BlockPos) o).asLong());
             case 'S': return NbtHelper.fromBlockState((BlockState) o);
             case 'U': return NbtString.of(o.toString());
-            default:
-                NbtCompound m = new NbtCompound();
-                for (String nome : new String[]{"antes", "depois"}) {
-                    Field f = o.getClass().getDeclaredField(nome);
-                    f.setAccessible(true);
-                    m.put(nome, escrever(f.get(o), 'S'));
-                }
-                return m;
+            default: throw new IllegalArgumentException("tipo " + tipo);
         }
     }
 
@@ -163,12 +155,7 @@ final class Salvar {
             case 'P': return BlockPos.fromLong(((NbtLong) e).longValue());
             case 'S': return NbtHelper.toBlockState(Registries.BLOCK.getReadOnlyWrapper(), (NbtCompound) e);
             case 'U': return UUID.fromString(e.asString());
-            default:
-                NbtCompound m = (NbtCompound) e;
-                Constructor<?> novo = Class.forName("com.exemplo.incursao.Melancolia$Mudanca")
-                        .getDeclaredConstructor(BlockState.class, BlockState.class);
-                novo.setAccessible(true);
-                return novo.newInstance(ler(m.get("antes"), 'S'), ler(m.get("depois"), 'S'));
+            default: throw new IllegalArgumentException("tipo " + tipo);
         }
     }
 }

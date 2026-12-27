@@ -60,7 +60,7 @@ public class IncursaoMod implements ModInitializer {
 
     private static int iniciar(ServerCommandSource source, int segundos) {
         if (Incursao.iniciar(source.getServer(), segundos)) return 1;
-        source.sendError(Text.literal("Há uma incursão ativa, o mundo ainda está sendo restaurado, ou não há jogadores no Overworld."));
+        source.sendError(Text.literal("Há uma incursão ativa, ou não há jogadores no Overworld."));
         return 0;
     }
 }

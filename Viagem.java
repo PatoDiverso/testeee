@@ -43,6 +43,7 @@ final class Viagem {
         machado = item("machado");
         coracao = item("coracao");
         Poderes.registrar();
+        Yggdrasil.registrar();
         // nas abas do criativo, para aparecerem também no JEI
         net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(net.minecraft.item.ItemGroups.TOOLS)
                 .register(aba -> {
@@ -218,10 +219,6 @@ final class Viagem {
         for (BlockPos pos : BlockPos.iterate(-116, 101, -116, 116, 240, 116))
             if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
         solo(a, r);
-        raizes(a, r);
-        tronco(a);
-        copaGigante(a, r);
-        universos(a, r);
         caminho(a);
         altar(a);
         por(a, 0, 42, 0, b(Blocks.BEDROCK));
@@ -234,88 +231,6 @@ final class Viagem {
             por(a, x, 100, z, b(d > 19 && d < 30 ? Blocks.WATER
                     : r.nextInt(30) == 0 ? Blocks.OCHRE_FROGLIGHT : Blocks.MOSS_BLOCK));
         }
-    }
-
-    /** Cinco troncos trançados que se abrem no alto. */
-    private static void tronco(ServerWorld a) {
-        for (int y = 101; y <= 182; y++) {
-            double f = (y - 101) / 81.0;
-            double afasta = 3 + 8 * Math.pow(1 - f, 3) + 12 * f * f * f, grosso = 5.2 - 2.4 * f;
-            for (int i = 0; i < 5; i++) {
-                double g = i * 1.2566 + f * 4.2;
-                double x = Math.cos(g) * afasta, z = Math.sin(g) * afasta;
-                bola(a, x, y, z, grosso, b(y % 11 < 3 ? Blocks.LIME_CONCRETE : Blocks.VERDANT_FROGLIGHT));
-                // veio de luz no lado de fora de cada tronco
-                por(a, x + Math.cos(g) * grosso, y, z + Math.sin(g) * grosso, b(Blocks.SEA_LANTERN));
-            }
-            bola(a, 0, y, 0, 2.5, b(Blocks.VERDANT_FROGLIGHT));
-        }
-    }
-
-    private static void raizes(ServerWorld a, java.util.Random r) {
-        for (int i = 0; i < 26; i++) {
-            double ang = i * 0.2417 + r.nextDouble() * 0.2, fase = r.nextDouble() * 6;
-            int tam = 28 + r.nextInt(34);
-            for (int k = 8; k < tam; k++) {
-                double f = k / (double) tam, c = ang + 0.35 * Math.sin(k * 0.16 + fase);
-                double y = 101 + 14 * Math.pow(Math.max(0, 0.45 - f), 1.3) * 2.2 + 3 * Math.abs(Math.sin(k * 0.22 + fase)) * (1 - f);
-                bola(a, Math.cos(c) * k, y, Math.sin(c) * k, 2.8 * (1 - f) + 0.6,
-                        b(i % 3 == 0 ? Blocks.DARK_PRISMARINE : Blocks.GREEN_CONCRETE));
-            }
-        }
-    }
-
-    /** Copa única e cheia, formada por dezenas de tufos. */
-    private static void copaGigante(ServerWorld a, java.util.Random r) {
-        for (int i = 0; i < 110; i++) {
-            // pontos espalhados de modo uniforme numa cúpula
-            double h = 1 - (i + 0.5) / 110 * 1.15, anel = Math.sqrt(Math.max(0, 1 - h * h)), g = i * 2.39996;
-            double x = Math.cos(g) * anel * 52, z = Math.sin(g) * anel * 52, y = 185 + h * 32;
-            // galho do topo do tronco até o tufo
-            for (int k = 0; k <= 50; k++) {
-                double f = k / 50.0;
-                if (i % 3 == 0) bola(a, x * f, 170 + (y - 170) * Math.sqrt(f), z * f, 2.2 - 1.7 * f, b(Blocks.DARK_PRISMARINE));
-            }
-            tufo(a, r, BlockPos.ofFloored(x, y, z), 8 + r.nextInt(4));
-        }
-        for (int i = 0; i < 14; i++) // miolo, para não ficar oco
-            tufo(a, r, BlockPos.ofFloored(r.nextInt(60) - 30, 184 + r.nextInt(24), r.nextInt(60) - 30), 10);
-    }
-
-    private static void tufo(ServerWorld a, java.util.Random r, BlockPos c, int raio) {
-        BlockState rosa = Blocks.CHERRY_LEAVES.getDefaultState().with(net.minecraft.block.LeavesBlock.PERSISTENT, true);
-        BlockState[] azuis = {b(Blocks.PACKED_ICE), b(Blocks.LIGHT_BLUE_STAINED_GLASS), b(Blocks.LIGHT_BLUE_WOOL)};
-        boolean tufoRosa = r.nextInt(7) == 0;
-        BlockState azul = azuis[r.nextInt(azuis.length)];
-        for (int x = -raio; x <= raio; x++) for (int y = -raio; y <= raio; y++) for (int z = -raio; z <= raio; z++) {
-            double d = Math.sqrt(x * x + y * y * 2.2 + z * z) / raio;
-            if (d > 1 || r.nextInt(100) > (d > 0.65 ? 48 : 9)) continue;
-            soAr(a, c.getX() + x, c.getY() + y, c.getZ() + z,
-                    r.nextInt(28) == 0 ? b(Blocks.SEA_LANTERN) : tufoRosa || r.nextInt(12) == 0 ? rosa : azul);
-        }
-    }
-
-    /** Galhos secos e retorcidos ao redor do tronco. */
-    private static void universos(ServerWorld a, java.util.Random r) {
-        for (int i = 0; i < 18; i++) {
-            if (i == 1 || i == 5 || i == 8 || i == 12 || i == 15) continue;
-            double ang = i * Math.PI / 9 + 0.17, fase = r.nextDouble() * 6;
-            int tam = 30 + r.nextInt(14), alto = 128 + (i * 11) % 30;
-            for (int k = 6; k < tam; k++) {
-                double f = k / (double) tam, c = ang + 0.28 * Math.sin(k * 0.19 + fase);
-                double x = Math.cos(c) * k, z = Math.sin(c) * k;
-                double y = alto + 10 * f + 4 * Math.sin(k * 0.3 + fase);
-                bola(a, x, y, z, 1.7 * (1 - f) + 0.6, b(Blocks.GREEN_CONCRETE));
-                if (k % 9 == 0)
-                    for (int n = 1; n < 7; n++)
-                        soAr(a, x + n * Math.cos(c + 1.6), y - n * 0.7, z + n * Math.sin(c + 1.6), b(Blocks.GREEN_CONCRETE));
-            }
-        }
-    }
-
-    private static void soAr(ServerWorld a, double x, double y, double z, BlockState s) {
-        BlockPos pos = BlockPos.ofFloored(x, y, z);
-        if (a.getBlockState(pos).isAir()) a.setBlockState(pos, s, 18);
     }
 
     private static void caminho(ServerWorld a) {
@@ -338,13 +253,6 @@ final class Viagem {
             por(a, Math.cos(g) * 5, 101 + Math.sin(g) * 7, 12, b(Blocks.AMETHYST_BLOCK));
         }
         a.setBlockState(CORACAO_POS, b(Blocks.OCHRE_FROGLIGHT));
-    }
-
-    private static void bola(ServerWorld a, double cx, double cy, double cz, double r, BlockState s) {
-        BlockPos c = BlockPos.ofFloored(cx, cy, cz);
-        int i = (int) Math.ceil(r);
-        for (BlockPos pos : BlockPos.iterate(c.add(-i, -i, -i), c.add(i, i, i)))
-            if (pos.getSquaredDistance(c) <= r * r) a.setBlockState(pos, s, 18);
     }
 
     private static void voltarDoArquivo(ServerPlayerEntity p) {

@@ -39,11 +39,8 @@ public final class Incursao {
 
     public static boolean iniciar(MinecraftServer server, int segundos) {
         ServerWorld mundo = server.getOverworld();
-        if (ativa || mundo.getPlayers().isEmpty() || Ruina.restaurando()) return false;
-        if (depois > 0) {
-            encerrar(server);
-            if (Ruina.restaurando()) return false; // espera o mundo voltar
-        }
+        if (ativa || mundo.getPlayers().isEmpty()) return false;
+        if (depois > 0) encerrar(server);
         ServerPlayerEntity alvo = mundo.getPlayers().get(mundo.random.nextInt(mundo.getPlayers().size()));
 
         nucleo = null;
@@ -203,7 +200,7 @@ public final class Incursao {
         barra.clearPlayers();
         depois = 6000;
         mundo.setWeather(6000, 0, false, false);
-        avisar(server, "§7Depois do fim. §8(5 minutos; /incursao parar restaura o mundo)");
+        avisar(server, "§7Depois do fim. §8(5 minutos; /incursao parar encerra; a destruição fica)");
     }
 
     private static void depoisDoFim(MinecraftServer server, ServerWorld mundo) {
@@ -252,7 +249,7 @@ public final class Incursao {
         invasores.clear();
         Missao.encerrar(server);
         Melancolia.encerrar(mundo);
-        Ruina.restaurar(server); // aos poucos, com o mesmo orçamento
+        Ruina.parar(server);
         mundo.setWeather(6000, 0, false, false);
         sincronizar(server, -1f);
     }

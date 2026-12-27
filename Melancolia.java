@@ -38,8 +38,6 @@ import java.util.*;
 
 /** A parte triste: cinzas, natureza morrendo, ecos e transmissões. */
 final class Melancolia {
-    private record Mudanca(BlockState antes, BlockState depois) {}
-    private static final Map<BlockPos, Mudanca> mudancas = new LinkedHashMap<>();
     private static final List<UUID> ecos = new ArrayList<>();
 
     private static final class Meteoro {
@@ -149,7 +147,7 @@ final class Melancolia {
         if (tempo % 20 == 0) for (BlockPos f : focos) for (ServerPlayerEntity p : mundo.getPlayers())
             mundo.spawnParticles(p, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, true,
                     f.getX(), f.getY() + 1, f.getZ(), 6, 2, 1, 2, 0.01);
-        if (progresso < Colapso.DESTRUICAO || tempo % (int) (200 - 160 * progresso) != 0 || mudancas.size() > 700000) return;
+        if (progresso < Colapso.DESTRUICAO || tempo % (int) (200 - 160 * progresso) != 0) return;
         // limitado para não gerar chunks distantes no thread principal (o resto é com a Ruina)
         int longe = Math.min(160, Math.max(64, mundo.getServer().getPlayerManager().getViewDistance() * 16));
         for (ServerPlayerEntity p : mundo.getPlayers()) for (int n = 0; n < 4; n++) {
@@ -311,8 +309,6 @@ final class Melancolia {
                 BlockState s = mundo.getBlockState(chao);
                 if ((s.isIn(BlockTags.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))
                         && chao.getSquaredDistance(p.getBlockPos()) > 25) {
-                    Mudanca velha = mudancas.get(chao);
-                    mudancas.put(chao, new Mudanca(velha == null ? s : velha.antes(), Blocks.AIR.getDefaultState()));
                     FallingBlockEntity rocha = FallingBlockEntity.spawnFromBlock(mundo, chao, s);
                     rocha.dropItem = false;
                     rocha.setNoGravity(true);
@@ -343,7 +339,7 @@ final class Melancolia {
     }
 
     private static void murchar(ServerWorld mundo, BlockPos centro) {
-        if (mudancas.size() >= 60000 || Incursao.progressoAtual() < Colapso.DEGRADACAO) return;
+        if (Incursao.progressoAtual() < Colapso.DEGRADACAO) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
                 centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32)));
         BlockState emCima = mundo.getBlockState(topo);
@@ -357,28 +353,11 @@ final class Melancolia {
         else acender(mundo, chao);
     }
 
-    /** Entrega à Ruina o bloco original de uma posição já alterada aqui. */
-    static BlockState original(BlockPos pos, BlockState atual) {
-        Mudanca m = mudancas.get(pos);
-        if (m == null || !m.depois().equals(atual)) return atual;
-        mudancas.remove(pos);
-        return m.antes();
-    }
-
     static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
-        BlockState antes = mundo.getBlockState(pos);
-        Mudanca velha = mudancas.get(pos);
-        mudancas.put(pos.toImmutable(), new Mudanca(velha == null ? antes : velha.antes(), novo));
         mundo.setBlockState(pos, novo, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
     }
 
     static void encerrar(ServerWorld mundo) {
-        // devolve a natureza, sem apagar o que o jogador mudou
-        mudancas.forEach((pos, m) -> {
-            if (mundo.getBlockState(pos).equals(m.depois()))
-                mundo.setBlockState(pos, m.antes(), Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
-        });
-        mudancas.clear();
         focos.clear();
         meteoros.clear();
         fendas.clear();
