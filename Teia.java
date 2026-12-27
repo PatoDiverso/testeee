@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.Monster;
@@ -23,6 +24,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -51,14 +53,15 @@ public final class Teia {
         Registry.register(Registries.ITEM, new Identifier("incursao", "lancador_teia"), LANCADOR);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(LANCADOR));
         ServerTickEvents.END_SERVER_TICK.register(Teia::tick);
-        // 0 troca de poder, 1 atira
+        // 0 troca de poder, 1 atira, 2 está balançando
         ServerPlayNetworking.registerGlobalReceiver(ACAO, (server, p, handler, buf, sender) -> {
             int n = buf.readInt();
             server.execute(() -> {
                 if (!p.isAlive() || p.isSpectator() || !equipado(p)) return;
                 Estado e = ESTADOS.computeIfAbsent(p.getUuid(), k -> new Estado());
                 if (n == 0) e.poder = (e.poder + 1) % RECARGA.length;
-                else if (n == 1) usar(p, e);
+                else if (n == 1 && e.poder != 0) usar(p, e);
+                else if (n == 2 && e.poder == 0) { e.voo = 0; p.fallDistance = 0; } // o movimento é do cliente
             });
         });
     }
@@ -71,11 +74,7 @@ public final class Teia {
         long agora = System.currentTimeMillis();
         if (agora < e.pronto[e.poder]) return;
         float forca = 1 + e.carga / (float) CARGA_MAX;
-        boolean acertou = switch (e.poder) {
-            case 0 -> balanco(p, e, forca);
-            case 1, 2 -> noAlvo(p, e.poder, forca);
-            default -> explosao(p, forca);
-        };
+        boolean acertou = e.poder == 3 ? explosao(p, forca) : noAlvo(p, e.poder, forca);
         if (!acertou) return; // errar não gasta carga nem recarga
         e.carga = 0;
         e.pronto[e.poder] = agora + RECARGA[e.poder] * 1000L;
@@ -83,31 +82,22 @@ public final class Teia {
                 SoundCategory.PLAYERS, 1f, 0.6f);
     }
 
-    private static boolean balanco(ServerPlayerEntity p, Estado e, float forca) {
-        HitResult alvo = p.raycast(48 * forca, 1f, false);
-        if (alvo.getType() != HitResult.Type.BLOCK) return false;
-        Vec3d fio = alvo.getPos().subtract(p.getEyePos());
-        p.stopRiding();
-        p.setVelocity(fio.normalize().multiply(Math.min(2.5 * forca, 0.6 + fio.length() * 0.06)).add(0, 0.3, 0));
-        p.velocityModified = true;
-        e.voo = 0;
-        linha(p, alvo.getPos());
-        return true;
-    }
-
-    /** Prende (1) ou puxa (2) o monstro na mira. */
+    /** Prende (1) ou puxa (2) o mob na mira. */
     private static boolean noAlvo(ServerPlayerEntity p, int poder, float forca) {
         Vec3d olho = p.getEyePos(), fim = p.raycast(32, 1f, false).getPos(); // para na parede
         EntityHitResult mira = ProjectileUtil.raycast(p, olho, fim, p.getBoundingBox().stretch(fim.subtract(olho)).expand(1),
-                x -> x instanceof Monster && x.isAlive(), olho.squaredDistanceTo(fim));
-        if (mira == null || !(mira.getEntity() instanceof LivingEntity m)) return false;
+                x -> x instanceof MobEntity && x.isAlive(), olho.squaredDistanceTo(fim));
+        if (mira == null || !(mira.getEntity() instanceof LivingEntity m)) {
+            p.sendMessage(Text.literal("§7Nenhum alvo na mira."), true);
+            return false;
+        }
         linha(p, m.getPos().add(0, m.getHeight() / 2, 0));
         if (poder == 1) prender(p, m, forca);
         else {
             Vec3d volta = p.getPos().subtract(m.getPos());
             m.setVelocity(volta.normalize().multiply(Math.min(2.5, 0.4 + volta.length() * 0.08) * forca).add(0, 0.35, 0));
             m.velocityModified = true;
-            m.damage(p.getDamageSources().playerAttack(p), 4 * forca);
+            if (m instanceof Monster) m.damage(p.getDamageSources().playerAttack(p), 4 * forca); // bicho manso não se fere
         }
         return true;
     }

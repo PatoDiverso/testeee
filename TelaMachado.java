@@ -167,7 +167,7 @@ final class TelaMachado extends Screen {
         faixa(vc, m, a, b, lado.multiply(0.02 * escala), 0xFFFFFF, 255);
     }
 
-    private static void faixa(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, Vec3d l, int cor, int alfa) {
+    static void faixa(VertexConsumer vc, Matrix4f m, Vec3d a, Vec3d b, Vec3d l, int cor, int alfa) {
         Vec3d[] q = {a.add(l), b.add(l), b.subtract(l), a.subtract(l)};
         for (int i = 0; i < 8; i++) { // frente e verso
             Vec3d v = q[i < 4 ? i : 7 - i];

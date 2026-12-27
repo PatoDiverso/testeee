@@ -2,30 +2,36 @@ package com.exemplo.incursao.client;
 
 import com.exemplo.incursao.Teia;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.option.KeyBinding;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
-import org.lwjgl.glfw.GLFW;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Vec3d;
 
 final class TeiaCliente {
     // a ordem precisa ser a mesma de Teia
     private static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia"};
     private static final int[] recargas = new int[4];
     private static int poder, carga;
+    private static Vec3d ancora;
+    private static double corda;
+    private static int tempo;
+    private static boolean antes;
 
     static void registrar() {
-        KeyBinding tecla = KeyBindingHelper.registerKeyBinding(
-                new KeyBinding("Atirar teia", GLFW.GLFW_KEY_G, "key.categories.misc"));
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (tecla.wasPressed()) if (client.player != null) enviar(1);
-        });
+        ClientTickEvents.END_CLIENT_TICK.register(TeiaCliente::tick);
+        WorldRenderEvents.AFTER_ENTITIES.register(TeiaCliente::desenharTeia);
         ClientPlayNetworking.registerGlobalReceiver(Teia.ESTADO, (client, handler, buf, sender) -> {
             int[] v = new int[6];
             for (int i = 0; i < v.length; i++) v[i] = buf.readInt();
@@ -36,6 +42,80 @@ final class TeiaCliente {
             });
         });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
+    }
+
+    /** Botão direito com a mão vazia; no Balanço, segurar mantém a teia presa. */
+    private static void tick(MinecraftClient client) {
+        var p = client.player;
+        boolean apertado = client.options.useKey.isPressed(), clicou = apertado && !antes;
+        antes = apertado;
+        if (p == null || client.isPaused()) {
+            if (p == null) ancora = null;
+            return;
+        }
+        boolean pode = client.currentScreen == null && p.getMainHandStack().isEmpty() && p.isAlive()
+                && !p.isSpectator() && Teia.equipado(p);
+
+        if (ancora != null) {
+            tempo++;
+            if (!pode || !apertado || poder != 0 || p.hasVehicle() || (tempo > 10 && p.isOnGround())) soltar(p);
+            else balancar(p);
+            return;
+        }
+        if (!pode || !clicou || client.crosshairTarget == null) return;
+        var mira = client.crosshairTarget.getType();
+        // bloco ao alcance da mão (porta, baú) continua funcionando normalmente
+        if (mira == HitResult.Type.BLOCK || (poder == 0 && mira == HitResult.Type.ENTITY)) return;
+        if (poder != 0) {
+            enviar(1);
+            return;
+        }
+        HitResult alvo = p.raycast(48, 1f, false);
+        if (alvo.getType() != HitResult.Type.BLOCK) {
+            p.sendMessage(Text.literal("§7Nada para prender a teia."), true);
+            return;
+        }
+        ancora = alvo.getPos();
+        corda = Math.max(3, ancora.distanceTo(p.getPos()) * 0.9); // um pouco menor: tira você do chão
+        tempo = 0;
+        if (p.isOnGround()) p.setVelocity(p.getVelocity().add(0, 0.6, 0));
+        p.playSound(SoundEvents.ENTITY_FISHING_BOBBER_THROW, 1f, 0.6f);
+        enviar(2);
+    }
+
+    /** Pêndulo: a corda não estica, então só sobra a velocidade em volta do ponto preso. */
+    private static void balancar(ClientPlayerEntity p) {
+        Vec3d fio = ancora.subtract(p.getPos());
+        double dist = fio.length();
+        Vec3d v = p.getVelocity().multiply(1.07, 1.02, 1.07); // compensa o atrito do ar do jogo
+        if (p.input.pressingForward) v = v.add(Vec3d.fromPolar(0, p.getYaw()).multiply(0.04));
+        if (dist > corda) {
+            Vec3d n = fio.multiply(1 / dist);
+            double fugindo = v.dotProduct(n);
+            if (fugindo < 0) v = v.subtract(n.multiply(fugindo));
+            v = v.add(n.multiply(Math.min(0.4, (dist - corda) * 0.15)));
+        }
+        if (v.length() > 2.2) v = v.normalize().multiply(2.2);
+        p.setVelocity(v);
+        corda = Math.max(3, corda - 0.05); // recolhe devagar
+        if (tempo % 10 == 0) enviar(2); // avisa o servidor para não dar dano de queda
+    }
+
+    private static void soltar(ClientPlayerEntity p) {
+        ancora = null;
+        if (!p.isOnGround()) p.setVelocity(p.getVelocity().multiply(1.1).add(0, 0.25, 0)); // impulso ao soltar
+        if (Teia.equipado(p)) enviar(2);
+    }
+
+    private static void desenharTeia(WorldRenderContext ctx) {
+        var p = MinecraftClient.getInstance().player;
+        if (ancora == null || p == null || ctx.consumers() == null) return;
+        Vec3d camera = ctx.camera().getPos();
+        Vec3d mao = p.getLerpedPos(ctx.tickDelta()).add(0, 1.1, 0)
+                .add(Vec3d.fromPolar(0, p.getYaw() + 90).multiply(0.35)).subtract(camera);
+        Vec3d fim = ancora.subtract(camera);
+        TelaMachado.faixa(ctx.consumers().getBuffer(RenderLayer.getLightning()), ctx.matrixStack().peek().getPositionMatrix(),
+                mao, fim, fim.subtract(mao).crossProduct(mao).normalize().multiply(0.025), 0xFFFFFF, 220);
     }
 
     static void enviar(int acao) {
