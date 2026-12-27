@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "incursao",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Incursão",
   "description": "Outra Terra surge no céu e entra em rota de colisão com o seu mundo.",
   "environment": "*",
