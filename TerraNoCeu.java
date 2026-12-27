@@ -14,15 +14,15 @@ final class TerraNoCeu {
 
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         if (progresso < 0) { suave = 0; return; }
-        if (!minha) suave += (progresso - suave) * 0.02f; // cresce sem dar saltos
+        suave += (progresso - suave) * 0.02f; // cresce sem dar saltos
         float dano = minha ? 0 : suave;
         float t = (ctx.world().getTime() % 240000) + ctx.tickDelta();
         Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
         // nos últimos 12% da contagem o planeta desce sobre o mundo
-        float q = Math.max(0, Math.min(1, ((minha ? progresso : suave) - 0.87f) / 0.12f));
+        float q = Math.max(0, Math.min(1, (suave - 0.87f) / 0.12f));
         fim = q * q * (3 - 2 * q);
         Vector3f centro = new Vector3f(0, 0.65f + 0.35f * fim, -0.76f * (1 - fim)).normalize().mul(100);
-        float raio = minha ? 34 + 22 * suave : 8 + 46 * suave;
+        float raio = 8 + 46 * suave; // a distância é a mesma vista de qualquer um dos lados
         raio += (106 - raio) * fim;
         if (fim > 0) centro.x += (float) Math.sin(t * 2.1f) * 0.6f * fim; // o céu treme
 
