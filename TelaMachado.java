@@ -46,12 +46,15 @@ final class TelaMachado extends Screen {
 
     static void registrar() {
         KeyBinding trocar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "Trocar poder do machado", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
+                "Trocar poder (machado/teia)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!client.isPaused()) relogio++;
             ARCOS.removeIf(a -> relogio >= a.fim());
-            while (trocar.wasPressed()) if (segura(client)) enviar(0);
+            while (trocar.wasPressed()) {
+                if (segura(client)) enviar(0);
+                else if (client.player != null) TeiaCliente.enviar(0); // mesma tecla para a teia
+            }
             if (segura(client) && poder == 2 && client.currentScreen == null && client.options.useKey.isPressed())
                 enviar(1);
         });
@@ -80,7 +83,7 @@ final class TelaMachado extends Screen {
         WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharRaios);
     }
 
-    private static boolean segura(MinecraftClient client) {
+    static boolean segura(MinecraftClient client) {
         if (client.player == null) return false;
         var machado = Registries.ITEM.get(new Identifier("incursao", "machado"));
         return client.player.getMainHandStack().isOf(machado) || client.player.getOffHandStack().isOf(machado);

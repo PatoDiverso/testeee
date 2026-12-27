@@ -67,6 +67,15 @@ jobs:
           for n in ['machado', 'nave']:
               if os.path.exists('modelo_' + n + '.json'):
                   vai('modelo_' + n + '.json', R + 'assets/incursao/models/item/' + n + '.json')
+          # lançador de teia: modelo e slot do Trinkets (luva)
+          vai('lancador_teia.json', R + 'assets/incursao/models/item/lancador_teia.json')
+          dados = {'entities/incursao': {'entities': ['player'], 'slots': ['hand/glove']},
+                   'slots/hand/glove': {'icon': 'trinkets:gui/slots/hand/glove'},
+                   'tags/items/hand/glove': {'replace': False, 'values': ['incursao:lancador_teia']}}
+          for nome, d in dados.items():
+              destino = R + 'data/trinkets/' + nome + '.json'
+              os.makedirs(os.path.dirname(destino), exist_ok=True)
+              json.dump(d, open(destino, 'w'))
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with:
