@@ -14,6 +14,8 @@ import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.ActionResult;
@@ -117,14 +119,31 @@ public class NaveVoadora extends Entity {
     }
 
     private void bater() {
+        Vec3d antes = new Vec3d(prevX, prevY, prevZ), passo = getPos().subtract(antes);
         for (Cosmos.Corpo a : Cosmos.ASTEROIDES) {
-            Vec3d d = getPos().subtract(a.pos());
+            // confere o caminho todo do tick: no turbo a nave atravessava as rochas pequenas
+            double t = passo.lengthSquared() == 0 ? 0 : MathHelper.clamp(a.pos().subtract(antes).dotProduct(passo) / passo.lengthSquared(), 0, 1);
+            Vec3d d = antes.add(passo.multiply(t)).subtract(a.pos());
             double min = a.raio() + 1.5;
             if (d.lengthSquared() >= min * min) continue;
             Vec3d fora = d.normalize();
+            double impacto = -getVelocity().dotProduct(fora);
             setPosition(a.pos().add(fora.multiply(min)));
             setVelocity(fora.multiply(0.8));
+            if (impacto > 0.2) estrondo(fora, (float) Math.min(1, impacto / 3)); // só encostar não faz barulho
+            break;
         }
+    }
+
+    /** Pancada na rocha: quanto mais rápido, mais alto e mais grave. */
+    private void estrondo(Vec3d fora, float forca) {
+        World w = getWorld();
+        w.playSound(getX(), getY(), getZ(), SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.PLAYERS, 0.3f + forca, 1.4f - forca * 0.8f, false);
+        w.playSound(getX(), getY(), getZ(), SoundEvents.BLOCK_ANVIL_LAND, SoundCategory.PLAYERS, 0.2f + forca * 0.6f, 0.5f, false);
+        Vec3d o = getPos().subtract(fora.multiply(1.5));
+        for (int i = 0; i < 10 + forca * 30; i++)
+            w.addParticle(ParticleTypes.LARGE_SMOKE, o.x + random.nextGaussian(), o.y + random.nextGaussian(), o.z + random.nextGaussian(),
+                    fora.x * 0.1, fora.y * 0.1, fora.z * 0.1);
     }
 
     private void turbinas() {

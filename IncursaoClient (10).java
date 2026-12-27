@@ -50,6 +50,7 @@ public class IncursaoClient implements ClientModInitializer {
             if (client.world == null || (viagem >= 0 && ++viagem > 110)) viagem = -1;
             if (client.world == null) cena = -1;
             else if (cena >= 0 && ++cena > (tipo == 0 ? 240 : 200)) cena = -1;
+            if (cena >= 0 && client.player != null) somDaCena(client.player);
         });
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register(IncursaoClient::hud);
         // o mundo fica em silêncio
@@ -118,6 +119,21 @@ public class IncursaoClient implements ClientModInitializer {
         }
     }
 
+    private static void somDaCena(net.minecraft.client.network.ClientPlayerEntity p) {
+        var impacto = net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE;
+        if (tipo != 0) { // um planeta só se parte no tick 130
+            if (cena == 130) p.playSound(impacto, 1f, 0.5f);
+            return;
+        }
+        if (cena == 1 || cena == 60) p.playSound(net.minecraft.sound.SoundEvents.ENTITY_WARDEN_HEARTBEAT, 1f, 0.5f);
+        if (cena == 90) p.playSound(net.minecraft.sound.SoundEvents.ENTITY_WARDEN_SONIC_CHARGE, 1f, 0.5f);
+        if (cena == 135) {
+            p.playSound(impacto, 1f, 0.5f);
+            p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 1f, 0.5f);
+        }
+        if (cena == 145 || cena == 158) p.playSound(impacto, 0.7f, 0.7f);
+    }
+
     private static void nave(net.minecraft.client.gui.DrawContext g, int w, int h, float t) {
         g.fill(0, 0, w, h, 0xFF03030A);
         for (int i = 0; i < 120; i++) { // estrelas passando
@@ -179,13 +195,25 @@ public class IncursaoClient implements ClientModInitializer {
             g.fill((i * 7919) % w, (i * 3571) % h, (i * 7919) % w + 1, (i * 3571) % h + 1, 0xFFB0B0C0);
 
         int r = h / 4, cy = h / 2;
-        float k = Math.min(1f, t / 140f);
-        int afastamento = (int) (r * 0.55f + (w / 2f) * (1 - k * k));
+        float k = Math.min(1f, t / 135f);
+        // encostam no tick 135 e depois se esmagam um contra o outro
+        int afastamento = (int) (r * 7 / 6f + (w / 2f) * (1 - k * k) - Math.max(0, t - 135) * r / 60f);
         int tremor = t > 90 && t < 190 ? (int) (Math.sin(t * 2.7) * (t - 90) / 12) : 0;
 
         if (t < 160) {
+            g.enableScissor(0, 0, w / 2, h); // nenhum passa do plano da batida
             planeta(g, w / 2 - afastamento + tremor, cy, r, 0x1F5FA8, 0x3F7D3A, 0, k);
+            g.disableScissor();
+            g.enableScissor(w / 2, 0, w, h);
             planeta(g, w / 2 + afastamento - tremor, cy + tremor, r, 0x3A2630, 0x8A5A3C, 40, k);
+            g.disableScissor();
+        }
+        if (t >= 135 && t < 160) { // rasgo de fogo e onda de choque
+            int meia = (int) ((t - 135) * r / 12), brilho = 3 + (int) (t - 135) / 2;
+            g.fill(w / 2 - brilho, cy - meia, w / 2 + brilho, cy + meia, 0xFFFF8A2A);
+            g.fill(w / 2 - brilho / 3, cy - meia, w / 2 + brilho / 3, cy + meia, 0xFFFFF4D0);
+            int onda = (int) ((t - 135) * w / 40);
+            g.drawBorder(w / 2 - onda, cy - onda, onda * 2, onda * 2, 0x99FFE08A);
         }
         if (t >= 135 && t < 200) {
             // fogo no ponto de impacto e pedaços voando
@@ -219,7 +247,6 @@ public class IncursaoClient implements ClientModInitializer {
         int c = Math.max(3, r / 22);
         for (int y = -r; y < r; y += c) {
             for (int x = -r; x < r; x += c) {
-                if (x * x + y * y > r * r) continue;
                 double u = (x + semente) * 6.0 / r, v = y * 6.0 / r;
                 boolean continente = Math.sin(u) + Math.sin(v * 1.3 + u * 0.5) + Math.sin((u - v) * 0.8) > 0.6;
                 int cor = continente ? terra : mar;
@@ -227,8 +254,14 @@ public class IncursaoClient implements ClientModInitializer {
                 float luz = 1f - 0.7f * ((x + r * 0.4f) * (x + r * 0.4f) + (y + r * 0.4f) * (y + r * 0.4f)) / (3f * r * r);
                 int rgb = (int) ((cor >> 16 & 255) * luz) << 16 | (int) ((cor >> 8 & 255) * luz) << 8
                         | (int) ((cor & 255) * luz);
-                g.fill(cx + x, cy + y, cx + x + c, cy + y + c, 0xFF000000 | rgb);
+                g.fill(cx + x, cy + y, Math.min(cx + r, cx + x + c), Math.min(cy + r, cy + y + c), 0xFF000000 | rgb);
             }
+        }
+        // topo claro e lateral escura: vira um cubo, como no espaço
+        int topo = (terra >> 1 & 0x7F7F7F) + (mar >> 1 & 0x7F7F7F), lado = mar >> 1 & 0x7F7F7F;
+        for (int i = 0; i < r / 3; i++) {
+            g.fill(cx - r + i, cy - r - i - 1, cx + r + i, cy - r - i, 0xFF000000 | topo);
+            g.fill(cx + r + i, cy - r - i - 1, cx + r + i + 1, cy + r - i - 1, 0xFF000000 | lado);
         }
     }
 }
