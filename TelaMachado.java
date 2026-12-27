@@ -13,7 +13,11 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.model.json.ModelTransformationMode;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.ItemStack;
@@ -27,20 +31,26 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.List;
 import java.util.Random;
 
 /** Lado do cliente do Machado da Bifrost: tecla, barra de poderes, destinos e desenho dos raios. */
 final class TelaMachado extends Screen {
     // a ordem precisa ser a mesma de Poderes
-    private static final String[] NOMES = {"Raio", "Salto Trovejante", "Feixe Elétrico", "Tempestade", "Bifrost"};
+    private static final String[] NOMES = {"Raio", "Salto Trovejante", "Feixe Elétrico", "Tempestade", "Bifrost", "Arremesso"};
 
     private static int poder, carga, energia = 100;
-    private static final int[] recargas = new int[5];
+    private static final int[] recargas = new int[6];
     private static int relogio;
 
     private record Arco(Vec3d de, Vec3d ate, int cor, int fim, long semente) {}
     private static final List<Arco> ARCOS = new ArrayList<>();
+
+    private record Voando(Vec3d antes, Vec3d agora, int visto) {}
+    private static final Map<UUID, Voando> VOANDO = new HashMap<>();
 
     private TelaMachado() { super(Text.literal("Destinos da Bifrost")); }
 
@@ -51,6 +61,7 @@ final class TelaMachado extends Screen {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!client.isPaused()) relogio++;
             ARCOS.removeIf(a -> relogio >= a.fim());
+            VOANDO.values().removeIf(v -> relogio - v.visto() > 2); // parou de chegar posição: sumiu
             while (trocar.wasPressed()) {
                 if (segura(client)) enviar(0);
                 else if (client.player != null) TeiaCliente.enviar(0); // mesma tecla para a teia
@@ -60,13 +71,13 @@ final class TelaMachado extends Screen {
         });
 
         ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "estado"), (client, handler, buf, sender) -> {
-            int[] v = new int[8];
+            int[] v = new int[9];
             for (int i = 0; i < v.length; i++) v[i] = buf.readInt();
             client.execute(() -> {
                 poder = v[0];
                 carga = v[1];
                 energia = v[2];
-                System.arraycopy(v, 3, recargas, 0, 5);
+                System.arraycopy(v, 3, recargas, 0, 6);
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "destinos"),
@@ -77,7 +88,19 @@ final class TelaMachado extends Screen {
             int cor = buf.readInt(), duracao = buf.readInt();
             client.execute(() -> ARCOS.add(new Arco(de, ate, cor, relogio + duracao, new Random().nextLong())));
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ARCOS.clear());
+        ClientPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "machado_voo"), (client, handler, buf, sender) -> {
+            UUID dono = buf.readUuid();
+            Vec3d pos = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            client.execute(() -> {
+                Voando v = VOANDO.get(dono);
+                VOANDO.put(dono, new Voando(v == null ? pos : v.agora(), pos, relogio));
+            });
+        });
+        WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharMachados);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ARCOS.clear();
+            VOANDO.clear();
+        });
 
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
         WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharRaios);
@@ -99,11 +122,12 @@ final class TelaMachado extends Screen {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!segura(client) || client.options.hudHidden) return;
         ItemStack[] icones = {new ItemStack(Items.LIGHTNING_ROD), new ItemStack(Items.IRON_BOOTS),
-                new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL)};
+                new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL),
+                new ItemStack(Registries.ITEM.get(new Identifier("incursao", "machado")))};
         int meio = g.getScaledWindowWidth() / 2, y = g.getScaledWindowHeight() - 92;
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
-        for (int i = 0; i < 5; i++) {
-            int x = meio - 59 + i * 24;
+        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
+        for (int i = 0; i < 6; i++) {
+            int x = meio - 71 + i * 24;
             g.fill(x, y, x + 22, y + 22, 0xB0000820);
             g.drawBorder(x, y, 22, 22, i == poder ? 0xFF7FD0FF : 0xFF304060);
             g.drawItem(icones[i], x + 3, y + 3);
@@ -115,11 +139,29 @@ final class TelaMachado extends Screen {
                 g.getMatrices().pop();
             }
         }
-        g.fill(meio - 59, y + 24, meio + 59, y + 28, 0xB0000000); // carga do shift
-        g.fill(meio - 59, y + 24, meio - 59 + 118 * carga / 100, y + 28, carga > 50 ? 0xFFA040FF : 0xFF3C78FF);
+        g.fill(meio - 71, y + 24, meio + 71, y + 28, 0xB0000000); // carga do shift
+        g.fill(meio - 71, y + 24, meio - 71 + 142 * carga / 100, y + 28, carga > 50 ? 0xFFA040FF : 0xFF3C78FF);
         if (poder == 2) { // energia do feixe
-            g.fill(meio - 59, y + 29, meio + 59, y + 32, 0xB0000000);
-            g.fill(meio - 59, y + 29, meio - 59 + 118 * energia / 100, y + 32, 0xFF7FE8FF);
+            g.fill(meio - 71, y + 29, meio + 71, y + 32, 0xB0000000);
+            g.fill(meio - 71, y + 29, meio - 71 + 142 * energia / 100, y + 32, 0xFF7FE8FF);
+        }
+    }
+
+    private static void desenharMachados(WorldRenderContext ctx) {
+        if (VOANDO.isEmpty() || ctx.consumers() == null) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        ItemStack machado = new ItemStack(Registries.ITEM.get(new Identifier("incursao", "machado")));
+        Vec3d camera = ctx.camera().getPos();
+        var m = ctx.matrixStack();
+        for (Voando v : VOANDO.values()) {
+            Vec3d p = v.antes().lerp(v.agora(), ctx.tickDelta()).subtract(camera);
+            m.push();
+            m.translate(p.x, p.y, p.z);
+            m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees((relogio + ctx.tickDelta()) * 60)); // gira deitado
+            m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(90));
+            client.getItemRenderer().renderItem(machado, ModelTransformationMode.FIXED,
+                    LightmapTextureManager.MAX_LIGHT_COORDINATE, OverlayTexture.DEFAULT_UV, m, ctx.consumers(), client.world, 0);
+            m.pop();
         }
     }
 

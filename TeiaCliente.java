@@ -21,8 +21,8 @@ import net.minecraft.util.math.Vec3d;
 
 final class TeiaCliente {
     // a ordem precisa ser a mesma de Teia
-    private static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia"};
-    private static final int[] recargas = new int[4];
+    private static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia"};
+    private static final int[] recargas = new int[5];
     private static int poder, carga;
     private static Vec3d ancora;
     private static double corda;
@@ -33,12 +33,12 @@ final class TeiaCliente {
         ClientTickEvents.END_CLIENT_TICK.register(TeiaCliente::tick);
         WorldRenderEvents.AFTER_ENTITIES.register(TeiaCliente::desenharTeia);
         ClientPlayNetworking.registerGlobalReceiver(Teia.ESTADO, (client, handler, buf, sender) -> {
-            int[] v = new int[6];
+            int[] v = new int[7];
             for (int i = 0; i < v.length; i++) v[i] = buf.readInt();
             client.execute(() -> {
                 poder = v[0];
                 carga = v[1];
-                System.arraycopy(v, 2, recargas, 0, 4);
+                System.arraycopy(v, 2, recargas, 0, 5);
             });
         });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
@@ -130,11 +130,11 @@ final class TeiaCliente {
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client)
                 || !Teia.equipado(client.player)) return;
         ItemStack[] icones = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
-                new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE)};
+                new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};
         int meio = g.getScaledWindowWidth() / 2, y = g.getScaledWindowHeight() - 92;
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/4] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
-        for (int i = 0; i < 4; i++) {
-            int x = meio - 47 + i * 24;
+        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (poder + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
+        for (int i = 0; i < 5; i++) {
+            int x = meio - 59 + i * 24;
             g.fill(x, y, x + 22, y + 22, 0xB0200000);
             g.drawBorder(x, y, 22, 22, i == poder ? 0xFFFF6060 : 0xFF603030);
             g.drawItem(icones[i], x + 3, y + 3);
@@ -146,7 +146,7 @@ final class TeiaCliente {
                 g.getMatrices().pop();
             }
         }
-        g.fill(meio - 47, y + 24, meio + 47, y + 28, 0xB0000000); // carga do shift
-        g.fill(meio - 47, y + 24, meio - 47 + 94 * carga / 100, y + 28, 0xFFFFFFFF);
+        g.fill(meio - 59, y + 24, meio + 59, y + 28, 0xB0000000); // carga do shift
+        g.fill(meio - 59, y + 24, meio - 59 + 118 * carga / 100, y + 28, 0xFFFFFFFF);
     }
 }
