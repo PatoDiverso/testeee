@@ -1,0 +1,1 @@
+{"type": "minecraft:the_end", "generator": {"type": "minecraft:flat", "settings": {"biome": "incursao:firmamento", "features": false, "lakes": false, "structure_overrides": [], "layers": [{"block": "minecraft:bedrock", "height": 1}, {"block": "minecraft:deepslate", "height": 91}, {"block": "minecraft:dirt", "height": 8}, {"block": "minecraft:grass_block", "height": 1}]}}}

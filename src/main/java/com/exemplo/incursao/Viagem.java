@@ -100,7 +100,8 @@ final class Viagem {
                 novo.addCommandTag(NA_OUTRA);
                 ServerWorld la = novo.server.getWorld(Missao.OUTRA);
                 la.getChunk(0, 0);
-                novo.teleport(la, 0.5, 4, 0.5, 0, 0);
+                int y = la.getTopPosition(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, BlockPos.ORIGIN).getY();
+                novo.teleport(la, 0.5, y, 0.5, 0, 0);
             }
         });
     }
