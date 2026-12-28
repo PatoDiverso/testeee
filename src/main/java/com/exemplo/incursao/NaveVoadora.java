@@ -57,6 +57,8 @@ public class NaveVoadora extends Entity {
         });
     }
 
+    static void esquecer() { ESPERA.clear(); }
+
     static void criar(ServerWorld mundo, BlockPos onde) {
         NaveVoadora nave = TIPO.create(mundo);
         if (nave == null) return;

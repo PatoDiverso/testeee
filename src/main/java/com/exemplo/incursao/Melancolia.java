@@ -357,6 +357,13 @@ final class Melancolia {
         mundo.setBlockState(pos, novo, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
     }
 
+    static void esquecer() {
+        queimando.clear();
+        fendas.clear();
+        meteoros.clear();
+        focos.clear();
+    }
+
     static void encerrar(ServerWorld mundo) {
         focos.clear();
         meteoros.clear();

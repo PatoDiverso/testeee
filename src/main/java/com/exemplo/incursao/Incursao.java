@@ -245,6 +245,7 @@ public final class Incursao {
         if (depois == 0) {
             depois = 1;
             encerrar(server);
+            Missao.resgatar(server);
             avisar(server, "§fA primeira manhã. Alguma coisa ainda cresce.");
             return;
         }

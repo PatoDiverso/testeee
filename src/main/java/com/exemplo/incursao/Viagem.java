@@ -94,6 +94,11 @@ final class Viagem {
         });
         // morrer não serve de fuga para quem ficou preso
         ServerPlayerEvents.AFTER_RESPAWN.register((velho, novo, vivo) -> {
+            if (!vivo && velho.getCommandTags().contains("incursao_foi_la")
+                    && !velho.getCommandTags().contains(NA_OUTRA)) {
+                novo.addCommandTag("incursao_foi_la");
+                Missao.voltouParaCasa(novo); // morrer também é voltar: eles revidam
+            }
             if (velho.getCommandTags().contains(NO_ESPACO)) exilarNoEspaco(novo);
             else if (velho.getCommandTags().contains(NA_OUTRA)) {
                 novo.addCommandTag(NA_OUTRA);
@@ -152,6 +157,8 @@ final class Viagem {
                 if (!a.isChunkLoaded(cx, cz)) continue;
                 BlockPos marca = new BlockPos(cx * 16, 1, cz * 16); // lembra o que já foi feito
                 if (a.getBlockState(marca).isOf(Blocks.BEDROCK)) continue;
+                if (Math.hypot(cx * 16 + 8, cz * 16 + 8) < 135
+                        && !a.getBlockState(marca.east()).isOf(Blocks.BEDROCK)) continue; // a árvore ainda vai limpar aqui
                 a.setBlockState(marca, b(Blocks.BEDROCK), 18);
                 decorar(a, cx * 16, cz * 16, new java.util.Random(cx * 341873128712L + cz * 132897987541L));
                 if (++feitos >= 2) return;
@@ -216,8 +223,6 @@ final class Viagem {
 
     private static void arvore(ServerWorld a) {
         java.util.Random r = new java.util.Random(23);
-        for (BlockPos pos : BlockPos.iterate(-116, 101, -116, 116, 240, 116))
-            if (!a.getBlockState(pos).isAir()) a.setBlockState(pos, b(Blocks.AIR), 18);
         solo(a, r);
         caminho(a);
         altar(a);

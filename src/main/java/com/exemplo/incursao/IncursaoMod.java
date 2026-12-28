@@ -43,6 +43,12 @@ public class IncursaoMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);
         Salvar.registrar(); // salva em vez de apagar ao sair
         Ruina.registrar();
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            Melancolia.esquecer();
+            NaveVoadora.esquecer();
+            Poderes.esquecer();
+            Teia.esquecer();
+        });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> dispatcher.register(
             literal("incursao").requires(s -> s.hasPermissionLevel(2))

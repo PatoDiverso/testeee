@@ -53,6 +53,8 @@ public final class Teia {
         final long[] pronto = new long[RECARGA.length];
     }
 
+    static void esquecer() { ESTADOS.clear(); }
+
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "lancador_teia"), LANCADOR);
         Registry.register(Registries.ITEM, new Identifier("incursao", "luva_vermelha"), LUVA);

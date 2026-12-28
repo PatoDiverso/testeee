@@ -35,13 +35,13 @@ public final class Missao {
     private static boolean aberta, plantada;
     private static int relogio;
     private static final List<UUID> guardas = new ArrayList<>();
-    private static final Map<BlockPos, BlockState> antesAqui = new LinkedHashMap<>(), antesLa = new LinkedHashMap<>();
 
     private static final ArrayDeque<BlockPos> ruinas = new ArrayDeque<>();
 
     private static void preparar(ServerWorld la) {
-        la.getChunk(naveAqui);
-        naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, naveAqui);
+        BlockPos base = pousoEmCasa(la.getServer()); // usa o spawn se não houver nave
+        la.getChunk(base);
+        naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, base);
         for (int i = 0; i < 35; i++) cratera(la, naveLa);
         prepararRuinas(naveLa);
     }
@@ -87,7 +87,6 @@ public final class Missao {
 
     static void iniciar(MinecraftServer server, ServerPlayerEntity alvo) {
         ServerWorld aqui = server.getOverworld();
-        naveAqui = null;
         aberta = true;
         plantada = false;
         Incursao.avisar(server, "§eCrie a bomba e o kit da nave. Use o kit no chão para construí-la.");
@@ -236,11 +235,7 @@ public final class Missao {
         ServerWorld la = server.getWorld(OUTRA);
         if (la != null) {
             if (minhaBomba != null) la.setBlockState(minhaBomba, Blocks.AIR.getDefaultState());
-            antesLa.forEach(la::setBlockState);
         }
-        antesAqui.forEach(server.getOverworld()::setBlockState);
-        antesLa.clear();
-        antesAqui.clear();
         naveAqui = naveLa = minhaBomba = null;
         plantada = false;
     }

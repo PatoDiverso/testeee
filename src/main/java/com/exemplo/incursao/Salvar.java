@@ -24,8 +24,7 @@ import java.util.*;
 final class Salvar {
     private static final String[][] CAMPOS = {
         {"Incursao", "ativa:Z", "tempo:I", "total:I", "depois:I", "nucleo:P", "blocoOriginal:S", "invasores:*U"},
-        {"Missao", "naveAqui:P", "naveLa:P", "minhaBomba:P", "aberta:Z", "plantada:Z", "guardas:*U",
-                "antesAqui:PS", "antesLa:PS"},
+        {"Missao", "naveAqui:P", "naveLa:P", "minhaBomba:P", "aberta:Z", "plantada:Z", "guardas:*U"},
         {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI"}
     };
 

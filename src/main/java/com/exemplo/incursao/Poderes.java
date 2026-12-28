@@ -51,6 +51,12 @@ final class Poderes {
         return ESTADOS.computeIfAbsent(p.getUuid(), k -> new Estado());
     }
 
+    static void esquecer() {
+        PRONTO.clear();
+        ESTADOS.clear();
+        VOOS.clear();
+    }
+
     static void registrar() {
         ServerTickEvents.END_SERVER_TICK.register(Poderes::tick);
         // 10+ escolhe o poder, 1 segurando o botão do feixe, 5 Árvore da Vida, 6 mundo normal
