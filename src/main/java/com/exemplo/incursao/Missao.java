@@ -215,7 +215,9 @@ public final class Missao {
 
     static void resgatar(MinecraftServer server) {
         for (ServerPlayerEntity p : List.copyOf(server.getPlayerManager().getPlayerList()))
-            if (p.removeScoreboardTag(Viagem.NA_OUTRA) | p.removeScoreboardTag(Viagem.NO_ESPACO)) voltar(server, p);
+            // quem está no espaço só fica livre e continua lá
+            if ((p.removeScoreboardTag(Viagem.NA_OUTRA) | p.removeScoreboardTag(Viagem.NO_ESPACO))
+                    && p.getWorld().getRegistryKey() != Cosmos.ESPACO) voltar(server, p);
     }
 
     /** Traz todos de volta e fecha a rota entre os mundos. */

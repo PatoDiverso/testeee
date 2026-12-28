@@ -91,7 +91,7 @@ final class EspacoCliente {
             float p = IncursaoClient.progresso; // a outra cresce no céu da Lua
             if (p >= 0) {
                 float e = Feixe.empurrao();
-                Vector3f la = new Vector3f(-30, 40, -60).lerp(new Vector3f(-30, -20, -90), e);
+                Vector3f la = new Vector3f(-30, 40, -60);
                 planeta(b, m, la, (1.5f + 10 * p) * IncursaoClient.nasce(ctx.tickDelta()) * (1 - e), 1);
                 if (Feixe.ligado()) Feixe.raio(b, m, new Vector3f(20, 45, -60), la);
             }
@@ -106,11 +106,7 @@ final class EspacoCliente {
                 Math.min(1, Math.max(0, choque + tick) / Colisao.QUEBRA) * 0.34);
         if (choque >= 0 || vitoria >= 0) todos.removeIf(c -> c.tipo() == 1 || choque >= Colisao.QUEBRA && c.tipo() == 0);
         if (choque >= 0 && choque < Colisao.QUEBRA) todos.add(new Cosmos.Corpo("", inimiga, 300, 1));
-        // o Repulsor empurra a outra Terra (e a Lua dela) para longe
-        Vec3d fuga = new Vec3d(0, -0.2, -1).multiply(60000 * Feixe.empurrao());
-        float resta = 1 - Feixe.empurrao();
-        todos.replaceAll(c -> c.tipo() == 1 || c.nome().equals("Lua deles")
-                ? new Cosmos.Corpo(c.nome(), c.pos().add(fuga), c.raio() * resta, c.tipo()) : c);
+        Feixe.encolher(todos);
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -137,7 +133,7 @@ final class EspacoCliente {
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
         }
         if (Feixe.ligado() && cam.x < 150000) { // o raio visto do espaço
-            Vec3d alvo = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos().add(fuga);
+            Vec3d alvo = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
             Vec3d saida = Cosmos.CASA.pos().add(alvo.subtract(Cosmos.CASA.pos()).normalize().multiply(Cosmos.CASA.raio()));
             Vec3d a = saida.subtract(cam), z = alvo.subtract(cam);
             a = a.multiply(Math.min(1, 90 / a.length()));
@@ -292,7 +288,9 @@ final class EspacoCliente {
         Camera cam = mc.gameRenderer.getCamera();
         double f = h / 2.0 / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2);
         float prog = IncursaoClient.progresso;
-        for (Cosmos.Corpo c : Cosmos.corpos(prog, mc.world.getTime() + delta)) {
+        List<Cosmos.Corpo> marcas = new ArrayList<>(List.of(Cosmos.corpos(prog, mc.world.getTime() + delta)));
+        Feixe.encolher(marcas);
+        for (Cosmos.Corpo c : marcas) {
             Vec3d rel = c.pos().subtract(cam.getPos());
             Vector3f p = new Quaternionf(cam.getRotation()).conjugate()
                     .transform(new Vector3f((float) rel.x, (float) rel.y, (float) rel.z));

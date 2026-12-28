@@ -34,11 +34,8 @@ final class TerraNoCeu {
         float raio = 8 + 46 * suave; // a distância é a mesma vista de qualquer um dos lados
         raio += (106 - raio) * fim;
         if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
-        float e = Feixe.empurrao(); // empurrada: desce atrás do horizonte e encolhe
-        if (e > 0) {
-            centro.lerp(new Vector3f(0, -25, -97), e).normalize().mul(100);
-            raio *= 1 - 0.85f * e;
-        }
+        float e = Feixe.empurrao(); // empurrada: encolhe no mesmo lugar até sumir
+        raio *= Math.max(0.001f, 1 - e);
         if (fim > 0) centro.x += (float) Math.sin(t * 2.1f) * 0.6f * fim; // o céu treme
 
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
@@ -79,7 +76,7 @@ final class TerraNoCeu {
             cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
             Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
             if (!minha && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
-            if (!minha) destrocos(b, m, centro, raio, t);
+            if (!minha && e == 0) destrocos(b, m, centro, raio, t);
             if (!minha) { ultimo.set(centro); ultimoRaio = raio * 0.8f; }
         }
 

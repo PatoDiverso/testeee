@@ -204,7 +204,7 @@ final class Paz {
         espera = disparo = 0;
     }
 
-    /** Remove os emissários e os Repulsores plantados. */
+    /** Remove os emissários; o Repulsor plantado continua no mundo. */
     private static void tirar(ServerWorld mundo) {
         for (UUID id : emissarios) {
             Entity e = mundo.getEntity(id);
@@ -212,7 +212,5 @@ final class Paz {
         }
         emissarios.clear();
         pagos = 0;
-        if (blocoAqui != null) mundo.removeBlock(blocoAqui, false);
-        blocoAqui = null;
     }
 }

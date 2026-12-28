@@ -1,5 +1,6 @@
 package com.exemplo.incursao.client;
 
+import com.exemplo.incursao.Cosmos;
 import com.exemplo.incursao.IncursaoMod;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -13,6 +14,8 @@ import net.minecraft.world.World;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.util.List;
+
 /** O raio do Repulsor e o quanto a outra Terra já foi empurrada. */
 final class Feixe {
     private static BlockPos bloco;
@@ -25,6 +28,17 @@ final class Feixe {
     static float empurrao() {
         if (vida <= 0) return 0;
         return empurrao * empurrao * (3 - 2 * empurrao);
+    }
+
+    /** A outra Terra encolhe no lugar; a Lua dela vai junto. Vale para o desenho e para os marcadores. */
+    static void encolher(List<Cosmos.Corpo> corpos) {
+        float resta = 1 - empurrao();
+        if (resta == 1) return;
+        Vec3d terra = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
+        corpos.replaceAll(c -> c.tipo() == 1 ? new Cosmos.Corpo(c.nome(), c.pos(), c.raio() * resta, 1)
+                : c.nome().equals("Lua deles")
+                ? new Cosmos.Corpo(c.nome(), terra.lerp(c.pos(), resta), c.raio() * resta, c.tipo()) : c);
+        if (resta < 0.05f) corpos.removeIf(c -> c.tipo() == 1 || c.nome().equals("Lua deles"));
     }
 
     static void registrar() {
