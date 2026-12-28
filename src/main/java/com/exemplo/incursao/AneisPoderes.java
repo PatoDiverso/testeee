@@ -41,6 +41,7 @@ import java.util.function.IntPredicate;
 public final class AneisPoderes {
     public static final Identifier PODER = new Identifier("incursao", "aneis_poder");
     public static final Identifier ESTADO = new Identifier("incursao", "aneis_estado");
+    public static final Identifier VFX = new Identifier("incursao", "aneis_vfx");
     public static final Item DEZ_ANEIS = new TrinketItem(new Item.Settings().maxCount(1));
     private static final int[] RECARGA = {120, 160, 500, 300, 360, 1800}; // em ticks
     // o poder 6 (segurar a incursão) é o último da barra; a recarga dele fica em Aneis
@@ -55,8 +56,6 @@ public final class AneisPoderes {
 
     private static final List<Acao> acoes = new ArrayList<>();
     private static final Map<UUID, int[]> livre = new HashMap<>();
-    // Modelos 3D reais do item Dez Anéis, sincronizados pelo próprio ItemEntity.
-    private static final Map<UUID, List<ItemEntity>> modelosAtaque = new HashMap<>();
 
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "dez_aneis"), DEZ_ANEIS);
@@ -74,15 +73,13 @@ public final class AneisPoderes {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             acoes.removeIf(a -> {
                 boolean terminou = !a.p.isAlive() || a.p.isRemoved() || a.passo.test(a.t[0]++);
-                if (terminou) limparModelos(a.p);
+                if (terminou) enviarVfx(a.p, 0, false);
                 return terminou;
             });
             atualizar(server);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             acoes.clear();
-            for (List<ItemEntity> lista : modelosAtaque.values()) for (ItemEntity item : lista) item.discard();
-            modelosAtaque.clear();
             livre.clear();
             estados.clear();
         });
@@ -136,6 +133,7 @@ public final class AneisPoderes {
             default -> ultimate(p, forca);
         };
         som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.6f);
+        enviarVfx(p, id, true);
         acoes.add(new Acao(p, passo, new int[1]));
     }
 
@@ -339,34 +337,29 @@ public final class AneisPoderes {
         }
     }
 
-    /** Cria ou reposiciona um ItemEntity usando o modelo 3D real do item dez_aneis. */
+    /** Sincroniza os VFX com modelos 3D reais no cliente (sem entidades ItemEntity bugadas). */
     private static void modelo3D(ServerPlayerEntity p, Vec3d pos, int indice) {
-        List<ItemEntity> lista = modelosAtaque.computeIfAbsent(p.getUuid(), k -> new ArrayList<>());
-        while (lista.size() <= indice) {
-            ItemEntity item = new ItemEntity(p.getWorld(), pos.x, pos.y, pos.z, new net.minecraft.item.ItemStack(DEZ_ANEIS));
-            item.setNoGravity(true);
-            item.setPickupDelay(32767);
-            item.setVelocity(0, 0, 0);
-            p.getWorld().spawnEntity(item);
-            lista.add(item);
-        }
-        ItemEntity item = lista.get(indice);
-        if (item.isRemoved() || item.getWorld() != p.getWorld()) {
-            item.discard();
-            item = new ItemEntity(p.getWorld(), pos.x, pos.y, pos.z, new net.minecraft.item.ItemStack(DEZ_ANEIS));
-            item.setNoGravity(true);
-            item.setPickupDelay(32767);
-            item.setVelocity(0, 0, 0);
-            p.getWorld().spawnEntity(item);
-            lista.set(indice, item);
-        }
-        item.setPosition(pos.x, pos.y, pos.z);
-        item.setVelocity(0, 0, 0);
+        // Os modelos 3D agora são renderizados suavemente em 60+ FPS no cliente por AneisVfx.
     }
 
-    private static void limparModelos(ServerPlayerEntity p) {
-        List<ItemEntity> lista = modelosAtaque.remove(p.getUuid());
-        if (lista != null) for (ItemEntity item : lista) if (!item.isRemoved()) item.discard();
+    private static void enviarVfx(ServerPlayerEntity p, int tipo, boolean iniciar) {
+        if (p.getServer() == null) return;
+        Vec3d pos = p.getPos();
+        Vec3d dir = p.getRotationVector();
+        for (ServerPlayerEntity alvo : p.getServer().getPlayerManager().getPlayerList()) {
+            if (alvo.getWorld() != p.getWorld()) continue;
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeUuid(p.getUuid());
+            buf.writeInt(tipo);
+            buf.writeBoolean(iniciar);
+            buf.writeDouble(pos.x);
+            buf.writeDouble(pos.y);
+            buf.writeDouble(pos.z);
+            buf.writeDouble(dir.x);
+            buf.writeDouble(dir.y);
+            buf.writeDouble(dir.z);
+            ServerPlayNetworking.send(alvo, VFX, buf);
+        }
     }
 
     /**

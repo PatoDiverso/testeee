@@ -25,6 +25,7 @@ import java.util.UUID;
 /** Dez Anéis: segurar a incursão. */
 public final class Aneis {
     public static final Identifier SEGURAR = new Identifier("incursao", "segurar");
+    public static final Identifier SEGURAR_ESTADO = new Identifier("incursao", "segurar_estado");
     private static final int MAXIMO = 200, RECARGA = 1200; // 10 s segurando, 60 s de recarga
     static final DustParticleEffect OURO = new DustParticleEffect(new Vector3f(1f, 0.72f, 0.08f), 1.5f);
     static final DustParticleEffect CIANO = new DustParticleEffect(new Vector3f(0.2f, 0.9f, 1f), 1.5f);
@@ -77,6 +78,7 @@ public final class Aneis {
         Uso uso = new Uso();
         uso.barra.addPlayer(p);
         usando.put(p.getUuid(), uso);
+        sincronizarEstado(server, p.getUuid(), true, 0);
         som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.4f);
     }
 
@@ -98,8 +100,10 @@ public final class Aneis {
             segurando = true;
             forte |= uso.tempo > 60;
             uso.barra.setPercent(1f - (float) uso.tempo / MAXIMO);
-            p.setVelocity(0, Math.min(0, p.getVelocity().y), 0);
+            // flutua levemente sustentando o impacto energético
+            p.setVelocity(0, Math.min(0.03, p.getVelocity().y * 0.5), 0);
             p.velocityModified = true;
+            if (uso.tempo % 10 == 0) sincronizarEstado(server, id, true, uso.tempo);
             efeitos(p, uso.tempo);
         }
         // cada tick somado ao total é um tick a menos de aproximação; vários jogadores não acumulam
@@ -183,6 +187,7 @@ public final class Aneis {
         Uso uso = usando.remove(id);
         if (uso == null) return;
         uso.barra.clearPlayers();
+        sincronizarEstado(server, id, false, 0);
         recarga.put(id, server.getTicks() + RECARGA);
         if (p == null || !pode(p)) return;
         Incursao.atrasar(uso.tempo / 2); // descarga: até 5 s extras
@@ -195,6 +200,16 @@ public final class Aneis {
                     0, Math.cos(a), 0, Math.sin(a), 0.8);
         }
         som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.6f);
+    }
+
+    private static void sincronizarEstado(MinecraftServer server, UUID id, boolean ativo, int tempo) {
+        for (ServerPlayerEntity alvo : server.getPlayerManager().getPlayerList()) {
+            net.minecraft.network.PacketByteBuf buf = net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create();
+            buf.writeUuid(id);
+            buf.writeBoolean(ativo);
+            buf.writeInt(tempo);
+            ServerPlayNetworking.send(alvo, SEGURAR_ESTADO, buf);
+        }
     }
 
     private static void som(ServerPlayerEntity p, net.minecraft.sound.SoundEvent som, float tom) {

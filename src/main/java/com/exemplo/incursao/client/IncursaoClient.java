@@ -36,6 +36,8 @@ public class IncursaoClient implements ClientModInitializer {
     public void onInitializeClient() {
         EspacoCliente.registrar();
         AneisCliente.registrar();
+        AneisVfx.registrar();
+        SegurarIncursaoVfx.registrar();
         TelaMachado.registrar();
         TeiaCliente.registrar();
         Feixe.registrar();

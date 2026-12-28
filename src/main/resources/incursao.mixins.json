@@ -6,7 +6,8 @@
     "CeuMixin",
     "NeblinaMixin",
     "CameraMixin",
-    "LuvaMixin"
+    "LuvaMixin",
+    "PlayerPoseMixin"
   ],
   "injectors": {
     "defaultRequire": 1
