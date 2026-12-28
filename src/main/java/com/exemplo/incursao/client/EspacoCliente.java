@@ -92,7 +92,8 @@ final class EspacoCliente {
             if (p >= 0) planeta(b, m, new Vector3f(-30, 40, -60), (1.5f + 10 * p) * IncursaoClient.nasce(ctx.tickDelta()), 1);
         }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
-        todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso)));
+        todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso, ctx.world().getTime() + ctx.tickDelta())));
+        if (IncursaoClient.nasce(ctx.tickDelta()) < 1) todos.removeIf(c -> c.nome().equals("Lua deles"));
         int choque = Colisao.choque, vitoria = Colisao.vitoria;
         float tick = ctx.tickDelta();
         // a inimiga avança até atravessar a sua; depois as duas se partem
@@ -272,7 +273,7 @@ final class EspacoCliente {
         Camera cam = mc.gameRenderer.getCamera();
         double f = h / 2.0 / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2);
         float prog = IncursaoClient.progresso;
-        for (Cosmos.Corpo c : Cosmos.corpos(prog)) {
+        for (Cosmos.Corpo c : Cosmos.corpos(prog, mc.world.getTime() + delta)) {
             Vec3d rel = c.pos().subtract(cam.getPos());
             Vector3f p = new Quaternionf(cam.getRotation()).conjugate()
                     .transform(new Vector3f((float) rel.x, (float) rel.y, (float) rel.z));

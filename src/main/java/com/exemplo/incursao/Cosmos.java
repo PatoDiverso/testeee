@@ -22,6 +22,20 @@ public final class Cosmos {
     public static final Corpo LUA = new Corpo("Lua", new Vec3d(101500, 1300, -1300), 240, 2);
     public static final Corpo[] CORPOS = {CASA, OUTRA, LUA};
 
+    private static final double VOLTA_LUA = 12000, ORBITA_LUA = 2000; // 10 min por volta
+
+    /** A sua Lua gira em volta da sua Terra; o tempo do mundo é o mesmo no cliente e no servidor. */
+    public static Corpo lua(double tempo) {
+        double a = tempo / VOLTA_LUA * Math.PI * 2;
+        return new Corpo(LUA.nome(), CASA.pos().add(Math.cos(a) * ORBITA_LUA, 300, Math.sin(a) * ORBITA_LUA), LUA.raio(), 2);
+    }
+
+    /** A Lua deles acompanha a outra Terra, girando ao contrário. */
+    public static Corpo luaOutra(float progresso, double tempo) {
+        double a = -tempo / 7000 * Math.PI * 2;
+        return new Corpo("Lua deles", outra(progresso).pos().add(Math.cos(a) * 800, Math.sin(a) * 250, Math.sin(a) * 800), 150, 2);
+    }
+
     public static final List<Corpo> ASTEROIDES = new ArrayList<>();
     static {
         Random r = new Random(616);
@@ -31,8 +45,10 @@ public final class Cosmos {
             Vec3d p = CASA.pos().add(Math.cos(ang) * d, (r.nextDouble() - 0.5) * 1800, Math.sin(ang) * d);
             double raio = 6 + Math.pow(r.nextDouble(), 3) * 45;
             boolean livre = true; // nada em cima dos planetas, das chegadas nem de outra rocha
-            for (Corpo c : new Corpo[]{CASA, LUA})
+            Corpo c = CASA;
                 if (p.distanceTo(c.pos()) < c.raio() * 1.8 + 80 || p.distanceTo(orbita(c)) < 120) livre = false;
+            // e nada no caminho por onde a Lua passa
+            if (Math.abs(d - ORBITA_LUA) < LUA.raio() + raio + 50 && Math.abs(p.y - 1300) < LUA.raio() + raio + 50) livre = false;
             for (Corpo a : ASTEROIDES)
                 if (p.distanceTo(a.pos()) < raio + a.raio() + 350) livre = false;
             if (livre) ASTEROIDES.add(new Corpo("", p, raio, 3));
@@ -53,9 +69,9 @@ public final class Cosmos {
         return new Corpo(OUTRA.nome(), CASA.pos().add(direcao.multiply(dist)), OUTRA.raio(), 1);
     }
 
-    public static Corpo[] corpos(float progresso) {
-        if (progresso < 0) return new Corpo[]{CASA, LUA};
-        return new Corpo[]{CASA, outra(progresso), LUA};
+    public static Corpo[] corpos(float progresso, double tempo) {
+        if (progresso < 0) return new Corpo[]{CASA, lua(tempo)};
+        return new Corpo[]{CASA, outra(progresso), lua(tempo), luaOutra(progresso, tempo)};
     }
 
     /** Ponto de chegada logo acima de um corpo, fora da zona de pouso. */

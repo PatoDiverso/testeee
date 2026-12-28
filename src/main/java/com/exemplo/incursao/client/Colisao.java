@@ -201,7 +201,7 @@ public final class Colisao {
         bloco(b, m, de, r, 0.7f, 0x3A2418, 1);
     }
 
-    private static void bloco(BufferBuilder b, Matrix4f m, Vector3f c, float r, float giro, int cor, float alfa) {
+    static void bloco(BufferBuilder b, Matrix4f m, Vector3f c, float r, float giro, int cor, float alfa) {
         if (alfa <= 0 || c.lengthSquared() < r * r * 4) return; // em cima da câmera
         boolean fogo = (cor >> 16 & 255) > 0xC0 && (cor & 255) < 0x40 || cor == 0xFFF0C0;
         for (int face = 0; face < 6; face++) {

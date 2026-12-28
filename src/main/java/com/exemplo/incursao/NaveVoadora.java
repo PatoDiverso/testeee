@@ -113,14 +113,16 @@ public class NaveVoadora extends Entity {
     /** Turbo no espaço: até 600 m/s longe de tudo, freando sozinho perto de um planeta. */
     private double hiper() {
         double livre = Double.MAX_VALUE;
-        for (Cosmos.Corpo c : Cosmos.corpos(incursao))
+        for (Cosmos.Corpo c : Cosmos.corpos(incursao, getWorld().getTime()))
             livre = Math.min(livre, Cosmos.distanciaCubo(getPos(), c) - c.raio());
         return MathHelper.clamp(livre / 50, 8, 30);
     }
 
     private void bater() {
         Vec3d antes = new Vec3d(prevX, prevY, prevZ), passo = getPos().subtract(antes);
-        for (Cosmos.Corpo a : Cosmos.ASTEROIDES) {
+        var rochas = new java.util.ArrayList<>(Cosmos.ASTEROIDES);
+        if (incursao >= 0) rochas.add(Cosmos.luaOutra(incursao, getWorld().getTime()));
+        for (Cosmos.Corpo a : rochas) {
             // confere o caminho todo do tick: no turbo a nave atravessava as rochas pequenas
             double t = passo.lengthSquared() == 0 ? 0 : MathHelper.clamp(a.pos().subtract(antes).dotProduct(passo) / passo.lengthSquared(), 0, 1);
             Vec3d d = antes.add(passo.multiply(t)).subtract(a.pos());
@@ -164,7 +166,7 @@ public class NaveVoadora extends Entity {
         if (!noEspaco()) {
             if (getY() < ALTURA_ESPACO) return;
             if (getWorld().getRegistryKey() == Cosmos.ESPACO) { // decolando da Lua
-                transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.LUA));
+                transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.lua(getWorld().getTime())));
                 return;
             }
             boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
@@ -172,7 +174,7 @@ public class NaveVoadora extends Entity {
             transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoAtual()) : Cosmos.CASA));
             return;
         }
-        if (Cosmos.distanciaCubo(getPos(), Cosmos.LUA) < Cosmos.LUA.raio() + 40) {
+        if (Cosmos.distanciaCubo(getPos(), Cosmos.lua(getWorld().getTime())) < Cosmos.LUA.raio() + 40) {
             for (int x = -3; x <= 3; x++)
                 for (int z = -3; z <= 3; z++) gerarLua(p.getServerWorld(), (LUA_CENTRO.getX() >> 4) + x, z);
             transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
@@ -285,7 +287,7 @@ public class NaveVoadora extends Entity {
             p.sendMessage(Text.literal("§7Sem incursão, não há rota até a outra Terra."), true);
             return;
         }
-        transferir(p, p.getServerWorld(), Cosmos.orbita(destino == 1 ? Cosmos.outra(Incursao.progressoAtual()) : Cosmos.CORPOS[destino]));
+        transferir(p, p.getServerWorld(), Cosmos.orbita(destino == 1 ? Cosmos.outra(Incursao.progressoAtual()) : destino == 2 ? Cosmos.lua(p.getWorld().getTime()) : Cosmos.CASA));
     }
 
     @Override

@@ -63,9 +63,14 @@ final class TerraNoCeu {
                 Colisao.explosao(b, m, new Vector3f(centro).mul(0.12f), 4, quebra);
             }
         } else {
+            float a = -t / 1200 * 6.2832f;
+            Vector3f lua = new Vector3f((float) Math.cos(a) * 1.7f, (float) Math.sin(a) * 0.5f, (float) Math.sin(a)).mul(raio).add(centro);
+            boolean atras = lua.lengthSquared() > centro.lengthSquared();
+            if (!minha && atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
             cubo(b, m, centro, raio * 0.8f, giro, false, dano, minha);
             cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
             Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
+            if (!minha && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
             if (!minha) destrocos(b, m, centro, raio, t);
             if (!minha) { ultimo.set(centro); ultimoRaio = raio * 0.8f; }
         }
