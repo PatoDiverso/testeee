@@ -8,7 +8,6 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.LightningEntity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.mob.Monster;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
@@ -193,10 +192,10 @@ final class Poderes {
                 RaycastContext.FluidHandling.NONE, p)).getType() == HitResult.Type.MISS;
     }
 
-    /** O monstro visível mais perto que ainda não foi atingido, ou null. */
+    /** O mob visível mais perto que ainda não foi atingido, ou null. */
     private static LivingEntity proximo(ServerPlayerEntity p, Voo v, Vec3d de) {
         LivingEntity melhor = null;
-        for (LivingEntity m : monstros(v.w, new Box(de, de).expand(14, 8, 14)))
+        for (LivingEntity m : mobs(v.w, new Box(de, de).expand(14, 8, 14)))
             if (!v.atingidos.contains(m.getUuid()) && livre(p, v.w, de, m.getBoundingBox().getCenter())
                     && (melhor == null || m.squaredDistanceTo(de) < melhor.squaredDistanceTo(de))) melhor = m;
         return melhor;
@@ -216,23 +215,22 @@ final class Poderes {
             v.alvo = null;
             return false;
         }
-        for (LivingEntity m : monstros(v.w, new Box(v.pos, prox).expand(1.5))) {
+        for (LivingEntity m : mobs(v.w, new Box(v.pos, prox).expand(1.5))) {
             Box caixa = m.getBoundingBox().expand(0.7);
             if (!(caixa.contains(v.pos) || caixa.raycast(v.pos, prox).isPresent()) || !v.atingidos.add(m.getUuid()))
                 continue;
             ferir(p, m, 12 * v.forca);
             Vec3d centro = m.getBoundingBox().getCenter();
-            particulas(v.w, ParticleTypes.ELECTRIC_SPARK, centro, 20, 0.4);
-            particulas(v.w, ParticleTypes.FLASH, centro, 1, 0);
-            for (int i = 0; i < 6; i++) // estouro de raios no impacto
-                arco(v.w, centro, centro.add(Math.cos(i) * 1.8, v.w.random.nextDouble() * 1.6 - 0.8, Math.sin(i) * 1.8),
-                        cor(v.forca), 5);
+            particulas(v.w, ParticleTypes.ELECTRIC_SPARK, centro, 6, 0.4);
+            for (int i = 0; i < 2; i++) // raios no impacto
+                arco(v.w, centro, centro.add(Math.cos(i * Math.PI) * 1.2, v.w.random.nextDouble() * 1.6 - 0.8, Math.sin(i * Math.PI) * 1.2),
+                        cor(v.forca), 3);
             v.w.playSound(null, m.getBlockPos(), SoundEvents.ITEM_TRIDENT_HIT, SoundCategory.PLAYERS, 1f, 1f);
             if (v.forca > 1.5f && !v.voltando) { // carregado: quica para o próximo
                 prox = m.getBoundingBox().getCenter();
                 v.alvo = ++v.quiques < QUIQUES_MAX ? proximo(p, v, prox) : null;
                 if (v.alvo == null) v.voltando = true;
-                else arco(v.w, prox, v.alvo.getBoundingBox().getCenter(), cor(v.forca), 6);
+                else arco(v.w, prox, v.alvo.getBoundingBox().getCenter(), cor(v.forca), 3);
                 break;
             }
         }
@@ -259,8 +257,8 @@ final class Poderes {
         ServerPlayNetworking.send(p, new Identifier("incursao", "estado"), buf);
     }
 
-    private static List<LivingEntity> monstros(ServerWorld w, Box area) {
-        return w.getEntitiesByClass(LivingEntity.class, area, e -> e instanceof Monster && e.isAlive());
+    private static List<LivingEntity> mobs(ServerWorld w, Box area) {
+        return w.getEntitiesByClass(LivingEntity.class, area, e -> e instanceof net.minecraft.entity.mob.MobEntity && e.isAlive());
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano) {
@@ -309,7 +307,7 @@ final class Poderes {
         relampago(w, alvo);
         arco(w, alvo.add(0, 30, 0), alvo, cor(forca), 8);
         arco(w, p.getEyePos().add(p.getRotationVector()).add(0, -0.3, 0), alvo, cor(forca), 6);
-        for (LivingEntity e : monstros(w, new Box(alvo, alvo).expand(3 * forca))) ferir(p, e, 14 * forca);
+        for (LivingEntity e : mobs(w, new Box(alvo, alvo).expand(3 * forca))) ferir(p, e, 14 * forca);
     }
 
     private static void salto(ServerPlayerEntity p, float forca) {
@@ -327,7 +325,7 @@ final class Poderes {
             double g = i * Math.PI / 4;
             arco(w, p.getPos().add(0, 0.3, 0), p.getPos().add(Math.cos(g) * 6, 0.3, Math.sin(g) * 6), cor(forca), 10);
         }
-        for (LivingEntity e : monstros(w, p.getBoundingBox().expand(6, 3, 6))) {
+        for (LivingEntity e : mobs(w, p.getBoundingBox().expand(6, 3, 6))) {
             ferir(p, e, (e.squaredDistanceTo(p) <= 6.25 ? 18 : 8) * forca); // acerto em cheio até 2,5 blocos
             e.takeKnockback(1.8, p.getX() - e.getX(), p.getZ() - e.getZ());
         }
@@ -347,7 +345,7 @@ final class Poderes {
             java.util.Set<LivingEntity> atingidos = new java.util.HashSet<>();
             for (double d = 1; d <= alcance; d++) {
                 Vec3d v = olho.add(olhar.multiply(d));
-                atingidos.addAll(monstros(w, new Box(v, v).expand(1)));
+                atingidos.addAll(mobs(w, new Box(v, v).expand(1)));
             }
             for (LivingEntity alvo : atingidos) ferir(p, alvo, 5 * forca);
             som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT);
@@ -355,7 +353,7 @@ final class Poderes {
     }
 
     private static void tempestade(ServerPlayerEntity p, ServerWorld w, float forca) {
-        for (LivingEntity e : monstros(w, p.getBoundingBox().expand(16, 8, 16))) {
+        for (LivingEntity e : mobs(w, p.getBoundingBox().expand(16, 8, 16))) {
             relampago(w, e.getPos());
             arco(w, e.getPos().add(0, 30, 0), e.getPos(), cor(forca), 12);
             arco(w, p.getEyePos(), e.getPos().add(0, 1, 0), cor(forca), 12);
