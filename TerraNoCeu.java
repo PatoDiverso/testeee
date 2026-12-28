@@ -11,6 +11,7 @@ final class TerraNoCeu {
     private static final Vector3f SOL = new Vector3f(0.85f, -0.15f, 0.5f).normalize();
     private static float suave = 0;
     private static float fim = 0; // 0 longe, 1 quase encostando
+    private static float verm = 0; // quanto o planeta está avermelhado
 
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         if (progresso < 0) { suave = 0; return; }
@@ -38,8 +39,14 @@ final class TerraNoCeu {
 
         // a face do planeta vai se alinhando, virada para baixo
         float giro = (float) Math.IEEEremainder(t * 0.0006f, Math.PI * 2) * (1 - fim);
+        // a nossa Terra brilha azul; a inimiga, vermelha e cada vez mais forte
+        int aura = minha ? 0x3FA0FF : 0xFF2A1A;
+        float forca = minha ? 0.7f : Math.min(1, 0.15f + suave) * (0.92f + 0.08f * (float) Math.sin(t * 0.15f));
+        verm = minha ? 0 : 0.5f * suave;
+        Aura.fora(b, m, centro, raio * 0.84f, aura, forca);
         cubo(b, m, centro, raio * 0.8f, giro, false, dano, minha);
         cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
+        Aura.borda(b, m, centro, raio * 0.84f, aura, forca * 0.85f);
         if (!minha) destrocos(b, m, centro, raio, t);
 
         tess.draw();
@@ -59,14 +66,16 @@ final class TerraNoCeu {
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, lado = face % 2 * 2 - 1;
             n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim));
-            if (p.set(n).mul(r).add(c).dot(n) >= 0) continue; // face escondida
-            float luz = Math.max(0.8f * fim, 0.3f + 0.7f * Math.max(0, n.dot(SOL)));
             for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
                 p.setComponent(eixo, lado);
                 p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / N - 1);
                 p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / N - 1);
                 float grao = 0.9f + 0.2f * hash(i, j, face);
                 int k0 = (face * N + i) * N + j;
+                // planeta redondo: a normal de cada bloco aponta do centro para ele
+                n.set(p).normalize().rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim));
+                if (n.dot(c) + r >= 0) continue; // bloco do lado escondido
+                float luz = Math.max(0.8f * fim, 0.3f + 0.7f * Math.max(0, n.dot(SOL)));
                 if (!PRONTO[k0]) {
                     PRONTO[k0] = true;
                     H[k0] = fbm(p.x * 1.8f + 4, p.y * 1.8f, p.z * 1.8f);
@@ -93,7 +102,7 @@ final class TerraNoCeu {
                     p.setComponent(eixo, lado);
                     p.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / N - 1);
                     p.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / N - 1);
-                    p.rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim)).mul(r).add(c);
+                    p.normalize().rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim)).mul(r).add(c);
                     ponto(b, m, p.x, p.y, p.z, cor, Math.min(1, brilho), alfa);
                 }
             }
@@ -119,7 +128,7 @@ final class TerraNoCeu {
     }
 
     private static void ponto(BufferBuilder b, Matrix4f m, float x, float y, float z, int cor, float luz, float alfa) {
-        float k = 0.55f * fim;
+        float k = Math.max(0.55f * fim, verm);
         cor = (int) ((cor >> 16 & 255) * (1 - k) + 150 * k) << 16
                 | (int) ((cor >> 8 & 255) * (1 - k) + 40 * k) << 8
                 | (int) ((cor & 255) * (1 - k) + 55 * k);

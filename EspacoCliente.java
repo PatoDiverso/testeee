@@ -61,6 +61,8 @@ final class EspacoCliente {
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
+        RenderSystem.enableBlend(); // para as auras
+        RenderSystem.defaultBlendFunc();
         Tessellator tess = Tessellator.getInstance();
         BufferBuilder b = tess.getBuffer();
         b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
@@ -85,9 +87,9 @@ final class EspacoCliente {
 
         if (cam.x >= 150000) // no chão da Lua, a sua Terra aparece no céu
         {
-            cubo(b, m, new Vector3f(20, 45, -60), 9, 0, 0);
+            planeta(b, m, new Vector3f(20, 45, -60), 9, 0);
             float p = IncursaoClient.progresso; // a outra cresce no céu da Lua
-            if (p >= 0) cubo(b, m, new Vector3f(-30, 40, -60), 1.5f + 10 * p, 1, 0);
+            if (p >= 0) planeta(b, m, new Vector3f(-30, 40, -60), 1.5f + 10 * p, 1);
         }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso)));
@@ -99,8 +101,8 @@ final class EspacoCliente {
             Vector3f o = new Vector3f((float) (rel.x * k), (float) (rel.y * k), (float) (rel.z * k));
             float lado = (float) (c.raio() * k);
             if (c.tipo() < 3) {
-                cubo(b, m, o, lado, c.tipo(), 0);
-                if (c.tipo() < 2) cubo(b, m, o, lado * 1.035f, 4, c.tipo() * 5); // nuvens
+                if (c.tipo() < 2) planeta(b, m, o, lado, c.tipo());
+                else cubo(b, m, o, lado, c.tipo(), 0); // Lua
                 continue;
             }
             // asteroide: um bloco grande com pedaços grudados
@@ -111,6 +113,7 @@ final class EspacoCliente {
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
         }
         tess.draw();
+        RenderSystem.disableBlend();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
@@ -131,20 +134,35 @@ final class EspacoCliente {
         }
     }
 
-    /** Planeta ou rocha em cubo, pintado em blocos. Só as faces viradas para a câmera. */
+    /** Uma das duas Terras, com nuvens e aura: azul na nossa (tipo 0), vermelha na inimiga (tipo 1). */
+    private static void planeta(BufferBuilder b, Matrix4f m, Vector3f c, float r, int tipo) {
+        int aura = tipo == 0 ? 0x3FA0FF : 0xFF2A1A;
+        Aura.fora(b, m, c, r * 1.035f, aura, 0.85f);
+        cubo(b, m, c, r, tipo, 0);
+        cubo(b, m, c, r * 1.035f, 4, tipo * 5); // nuvens
+        Aura.borda(b, m, c, r * 1.035f, aura, 0.75f);
+    }
+
+    /** Planeta, Lua ou rocha, pintado em blocos. Só as faces viradas para a câmera. */
     private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, int tipo, int semente) {
         int lados = tipo == 3 ? 4 : 40;
         Vector3f p = new Vector3f();
         float dano = Math.max(0, IncursaoClient.progresso);
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, sinal = face % 2 * 2 - 1;
-            if (c.get(eixo) * sinal + r >= 0) continue;
+            boolean redondo = tipo != 3; // só os asteroides continuam quadrados
+            if (!redondo && c.get(eixo) * sinal + r >= 0) continue;
             float luz = eixo == 1 ? (sinal > 0 ? 1f : 0.4f) : eixo == 0 ? (sinal < 0 ? 0.8f : 0.55f) : (sinal < 0 ? 0.7f : 0.5f);
             for (int i = 0; i < lados; i++)
                 for (int j = 0; j < lados; j++) {
                     p.setComponent(eixo, sinal);
                     p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / lados - 1);
                     p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / lados - 1);
+                    if (redondo) {
+                        Vector3f n = new Vector3f(p).normalize();
+                        if (n.dot(c) + r >= 0) continue; // bloco do lado escondido
+                        luz = 0.35f + 0.65f * Math.max(0, n.dot(SOL));
+                    }
                     if (tipo == 4 && Math.sin(p.x * 7 + semente) + Math.sin(p.y * 9 - p.z * 5)
                             + Math.sin(p.z * 8 + p.x * 3) < 1.5) continue;
                     int cor = tipo == 4 ? 0xE6E8EE : cor(p, tipo, Math.floorMod((i * 73 + j * 179 + face * 283 + semente) ^ (i * j * 7), 11));
@@ -156,6 +174,7 @@ final class EspacoCliente {
                         q.setComponent(eixo, sinal);
                         q.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / lados - 1);
                         q.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / lados - 1);
+                        if (redondo) q.normalize();
                         q.mul(r).add(c);
                         v(b, m, q.x, q.y, q.z, cor, luz);
                     }
