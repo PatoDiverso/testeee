@@ -7,13 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Instalar mod_limpo.zip e apagar sobras
+      - name: Instalar o zip da raiz e apagar sobras
         run: |
-          [ -f mod_limpo.zip ] || exit 0
-          unzip -tq mod_limpo.zip
-          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name mod_limpo.zip -exec rm -rf {} +
-          unzip -q mod_limpo.zip 'src/*' build.gradle settings.gradle
-          rm mod_limpo.zip
+          shopt -s nullglob
+          zips=(*.zip)
+          [ ${#zips[@]} -eq 0 ] && exit 0
+          [ ${#zips[@]} -eq 1 ] || { echo "Deixe só um zip na raiz: ${zips[*]}"; exit 1; }
+          tmp=$(mktemp -d)
+          unzip -q "./${zips[0]}" -d "$tmp"
+          gradle=$(find "$tmp" -maxdepth 2 -name build.gradle -print -quit)
+          raiz=${gradle%/build.gradle}
+          [ -n "$gradle" ] && [ -d "$raiz/src" ] && [ -f "$raiz/settings.gradle" ] || { echo "O zip precisa ter src, build.gradle e settings.gradle"; exit 1; }
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -r "$raiz/src" "$raiz/build.gradle" "$raiz/settings.gradle" .
           git config user.name github-actions
           git config user.email github-actions@github.com
           git add -A
