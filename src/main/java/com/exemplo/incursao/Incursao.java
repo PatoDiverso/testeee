@@ -248,6 +248,17 @@ public final class Incursao {
         return ativa && !empurrando && tempo < total;
     }
 
+    /** Ticks restantes até a colisão; -1 quando não existe uma incursão ativa. */
+    static int ticksAteImpacto() {
+        return ativa && !empurrando ? Math.max(0, total - tempo) : -1;
+    }
+
+    /** Os Dez Anéis só conseguem conter a aproximação no último minuto. */
+    static boolean podeSegurarComAneis() {
+        int restantes = ticksAteImpacto();
+        return restantes >= 0 && restantes <= 20 * 60 && restantes > 0;
+    }
+
     /** Manda o cliente desenhar o raio; sem pacote por 1 s, ele some sozinho. */
     static void feixe(MinecraftServer server, BlockPos pos, float empurrao) {
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
