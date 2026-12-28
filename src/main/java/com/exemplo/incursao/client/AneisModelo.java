@@ -23,9 +23,15 @@ public final class AneisModelo {
 
     private static ModelPart braco(float x, float largura) {
         ModelData data = new ModelData();
-        for (int i = 0; i < 5; i++)
-            data.getRoot().addChild("anel" + i, ModelPartBuilder.create().uv(0, 0)
-                    .cuboid(x, 2.4f + i * 1.5f, -2f, largura, 0.3f, 4f, new Dilation(0.4f)), ModelTransform.NONE);
+        for (int i = 0; i < 5; i++) {
+            float y = 2.4f + i * 1.5f;
+            var anel = data.getRoot().addChild("anel" + i, ModelPartBuilder.create()
+                    // quatro trilhos formam uma moldura quadrada ao redor do braço
+                    .cuboid(x - 0.35f, y, -2.35f, largura + 0.7f, 0.38f, 0.7f, new Dilation(0))
+                    .cuboid(x - 0.35f, y, 1.65f, largura + 0.7f, 0.38f, 0.7f, new Dilation(0))
+                    .cuboid(x - 0.35f, y, -1.65f, 0.7f, 0.38f, 3.3f, new Dilation(0))
+                    .cuboid(x + largura - 0.35f, y, -1.65f, 0.7f, 0.38f, 3.3f, new Dilation(0)), ModelTransform.NONE);
+        }
         return TexturedModelData.of(data, 32, 32).createModel();
     }
 

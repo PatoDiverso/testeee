@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
@@ -54,6 +55,8 @@ public final class AneisPoderes {
 
     private static final List<Acao> acoes = new ArrayList<>();
     private static final Map<UUID, int[]> livre = new HashMap<>();
+    // Modelos 3D reais do item Dez Anéis, sincronizados pelo próprio ItemEntity.
+    private static final Map<UUID, List<ItemEntity>> modelosAtaque = new HashMap<>();
 
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "dez_aneis"), DEZ_ANEIS);
@@ -69,11 +72,17 @@ public final class AneisPoderes {
             });
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            acoes.removeIf(a -> !a.p.isAlive() || a.p.isRemoved() || a.passo.test(a.t[0]++));
+            acoes.removeIf(a -> {
+                boolean terminou = !a.p.isAlive() || a.p.isRemoved() || a.passo.test(a.t[0]++);
+                if (terminou) limparModelos(a.p);
+                return terminou;
+            });
             atualizar(server);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             acoes.clear();
+            for (List<ItemEntity> lista : modelosAtaque.values()) for (ItemEntity item : lista) item.discard();
+            modelosAtaque.clear();
             livre.clear();
             estados.clear();
         });
@@ -162,6 +171,7 @@ public final class AneisPoderes {
                 // curva aberta na ida, cada anel para um lado
                 double curva = voltando[i] || t > 10 ? 0 : (i - 2) * 0.35 * (1 - t / 10.0);
                 pos[i] = pos[i].add(d.normalize().multiply(1.4)).add(-olhar.z * curva, 0, olhar.x * curva);
+                modelo3D(p, pos[i], i);
                 anel(p, pos[i], 0.35, Aneis.OURO);
                 ponto(p, pos[i], Aneis.CIANO, 3, 0.1);
             }
@@ -174,6 +184,10 @@ public final class AneisPoderes {
         return t -> {
             Vec3d mao = p.getEyePos().add(p.getRotationVector().multiply(0.8)).add(0, -0.4, 0);
             if (t < 12) {
+                for (int i = 0; i < 5; i++) {
+                    double a = t * 0.18 + i * Math.PI * 2 / 5;
+                    modelo3D(p, mao.add(Math.cos(a) * 0.48, Math.sin(a) * 0.22, Math.sin(a) * 0.48), i);
+                }
                 anel(p, mao, 1.2 - t * 0.08, Aneis.OURO);
                 return false;
             }
@@ -193,8 +207,12 @@ public final class AneisPoderes {
     private static IntPredicate escudo(ServerPlayerEntity p, float forca) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 2, false, false));
         return t -> {
-            for (int i = 0; i < 3; i++)
-                anel(p, p.getPos().add(0, 0.3 + ((t * 0.08 + i * 0.66) % 2), 0), 1.3, i == 1 ? Aneis.CIANO : Aneis.OURO);
+            for (int i = 0; i < 3; i++) {
+                double y = 0.3 + ((t * 0.08 + i * 0.66) % 2);
+                Vec3d centro = p.getPos().add(0, y, 0);
+                modelo3D(p, centro.add(1.0, 0, 0), i);
+                anel(p, centro, 1.3, i == 1 ? Aneis.CIANO : Aneis.OURO);
+            }
             if (p.hurtTime == 9) {
                 for (LivingEntity e : inimigos(p, 5)) ferir(p, e, 3f * forca, 1.2);
                 anel(p, p.getPos().add(0, 1, 0), 3, ParticleTypes.END_ROD);
@@ -211,8 +229,8 @@ public final class AneisPoderes {
             for (int i = 0; i < 10; i++) {
                 double a = t * 0.5 + i * Math.PI / 5, r = 2.5 + Math.sin(t * 0.3 + i);
                 Vec3d q = c.add(Math.cos(a) * r, Math.sin(a * 2) * 0.5, Math.sin(a) * r);
+                modelo3D(p, q, i);
                 ponto(p, q, i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 3, 0.1);
-                // Cada posição orbital recebe a silhueta quadrada do artefato.
                 if (i % 2 == 0) anel(p, q, 0.32, Aneis.OURO);
             }
             if (t % 10 == 0) {
@@ -230,7 +248,11 @@ public final class AneisPoderes {
         return t -> {
             Vec3d base = p.getPos();
             if (t < 20) {
-                for (int i = 0; i < 5; i++) anel(p, base.add(0, i * 0.5 * t / 20.0, 0), 1.8 - t * 0.05, Aneis.OURO);
+                for (int i = 0; i < 5; i++) {
+                    Vec3d q = base.add(0, i * 0.5 * t / 20.0, 0);
+                    modelo3D(p, q, i);
+                    anel(p, q, 1.8 - t * 0.05, Aneis.OURO);
+                }
                 return false;
             }
             int h = t - 20;
@@ -242,6 +264,8 @@ public final class AneisPoderes {
                 }
                 som(p, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 1.4f);
             }
+            modelo3D(p, base.add(0, h, 0), 0);
+            modelo3D(p, base.add(0, h + 0.5, 0), 1);
             anel(p, base.add(0, h, 0), 2, Aneis.CIANO);
             anel(p, base.add(0, h + 0.5, 0), 1, Aneis.OURO);
             if (h < 14) return false;
@@ -258,7 +282,9 @@ public final class AneisPoderes {
             if (t < 60) { // carga: anéis se afastam e o céu brilha
                 for (int i = 0; i < 10; i++) {
                     double a = t * (0.1 + t / 300.0) + i * Math.PI / 5, r = 0.5 + t / 15.0;
-                    anel(p, c.add(Math.cos(a) * r, 0, Math.sin(a) * r), 0.4, Aneis.OURO);
+                    Vec3d q = c.add(Math.cos(a) * r, 0, Math.sin(a) * r);
+                    modelo3D(p, q, i);
+                    anel(p, q, 0.4, Aneis.OURO);
                 }
                 ponto(p, c.add(0, 2, 0), Aneis.CIANO, 30, 4);
                 if (t % 10 == 0) som(p, SoundEvents.BLOCK_BEACON_AMBIENT, 0.6f + t / 40f);
@@ -270,6 +296,7 @@ public final class AneisPoderes {
                     Vec3d segmento = c.add(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
                     ponto(p, segmento, k < 2 ? Aneis.OURO : Aneis.CIANO,
                             k < 2 ? 20 : 6, k < 2 ? 0.5 : 0.2);
+                    if (k < 5) modelo3D(p, segmento, k);
                     if (k < 2) anel(p, segmento, 0.42, Aneis.OURO);
                 }
                 if (t == 60) som(p, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 0.8f);
@@ -282,7 +309,9 @@ public final class AneisPoderes {
             if (t <= 112) anel(p, c, (t - 99) * 1.3, ParticleTypes.END_ROD);
             else for (int i = 0; i < 10; i++) { // retorno lento
                 double a = i * Math.PI / 5 + t * 0.2, r = Math.max(0.4, 6 - (t - 112) * 0.2);
-                ponto(p, c.add(Math.cos(a) * r, 0, Math.sin(a) * r), Aneis.OURO, 2, 0.05);
+                Vec3d q = c.add(Math.cos(a) * r, 0, Math.sin(a) * r);
+                modelo3D(p, q, i);
+                ponto(p, q, Aneis.OURO, 2, 0.05);
             }
             return t >= 140;
         };
@@ -310,6 +339,36 @@ public final class AneisPoderes {
         }
     }
 
+    /** Cria ou reposiciona um ItemEntity usando o modelo 3D real do item dez_aneis. */
+    private static void modelo3D(ServerPlayerEntity p, Vec3d pos, int indice) {
+        List<ItemEntity> lista = modelosAtaque.computeIfAbsent(p.getUuid(), k -> new ArrayList<>());
+        while (lista.size() <= indice) {
+            ItemEntity item = new ItemEntity(p.getWorld(), pos.x, pos.y, pos.z, new net.minecraft.item.ItemStack(DEZ_ANEIS));
+            item.setNoGravity(true);
+            item.setPickupDelay(32767);
+            item.setVelocity(0, 0, 0);
+            p.getWorld().spawnEntity(item);
+            lista.add(item);
+        }
+        ItemEntity item = lista.get(indice);
+        if (item.isRemoved() || item.getWorld() != p.getWorld()) {
+            item.discard();
+            item = new ItemEntity(p.getWorld(), pos.x, pos.y, pos.z, new net.minecraft.item.ItemStack(DEZ_ANEIS));
+            item.setNoGravity(true);
+            item.setPickupDelay(32767);
+            item.setVelocity(0, 0, 0);
+            p.getWorld().spawnEntity(item);
+            lista.set(indice, item);
+        }
+        item.setPosition(pos.x, pos.y, pos.z);
+        item.setVelocity(0, 0, 0);
+    }
+
+    private static void limparModelos(ServerPlayerEntity p) {
+        List<ItemEntity> lista = modelosAtaque.remove(p.getUuid());
+        if (lista != null) for (ItemEntity item : lista) if (!item.isRemoved()) item.discard();
+    }
+
     /**
      * Desenha a silhueta quadrada do Dez Anéis com partículas nos quatro lados.
      * O formato substitui os antigos círculos durante todos os ataques, mantendo
@@ -317,7 +376,7 @@ public final class AneisPoderes {
      */
     private static void anel(ServerPlayerEntity p, Vec3d c, double raio, ParticleEffect tipo) {
         double r = Math.max(0.12, raio);
-        int segmentos = Math.max(3, Math.min(14, (int) Math.ceil(r * 5)));
+        int segmentos = Math.max(8, Math.min(32, (int) Math.ceil(r * 8)));
         for (int lado = 0; lado < 4; lado++) {
             for (int i = 0; i <= segmentos; i++) {
                 double f = (double) i / segmentos;
@@ -329,7 +388,10 @@ public final class AneisPoderes {
                     case 2 -> { x = r - 2 * r * f; z = r; }
                     default -> { x = -r; z = r - 2 * r * f; }
                 }
-                ponto(p, c.add(x, 0, z), tipo, 1, 0);
+                Vec3d ponto = c.add(x, 0, z);
+                ponto(p, ponto, tipo, 1, 0);
+                // brilho branco-amarelado sobre cada vértice deixa o contorno legível à distância
+                if (tipo == Aneis.OURO) ponto(p, ponto, ParticleTypes.END_ROD, 1, 0);
             }
         }
         // Um segundo contorno discreto dá profundidade ao símbolo quadrado.
