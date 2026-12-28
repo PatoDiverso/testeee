@@ -1,5 +1,6 @@
 package com.exemplo.incursao.mixin;
 
+import com.exemplo.incursao.client.MagnetoVfx;
 import com.exemplo.incursao.client.SegurarIncursaoVfx;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
@@ -32,6 +33,30 @@ public abstract class PlayerPoseMixin<T extends LivingEntity> extends BipedEntit
     @Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void poseSegurarIncursao(T entidade, float limbAngle, float limbDistance,
                                      float animationProgress, float headYaw, float headPitch, CallbackInfo ci) {
+        if (MagnetoVfx.estaUsando(entidade.getUuid())) {
+            int tipo = MagnetoVfx.tipoAtivo(entidade.getUuid());
+            float respiro = (float) Math.sin(animationProgress * 0.25f) * 0.06f;
+            boolean ult = tipo == 5 || tipo == 4;
+            this.rightArm.pitch = (ult ? -2.25f : -1.45f) + respiro;
+            this.rightArm.yaw = -0.25f;
+            this.rightArm.roll = ult ? 0.65f : 0.28f;
+            this.leftArm.pitch = (ult ? -2.25f : -1.45f) - respiro;
+            this.leftArm.yaw = 0.25f;
+            this.leftArm.roll = ult ? -0.65f : -0.28f;
+            if (ult) {
+                this.body.pitch = -0.14f;
+                this.head.pitch = -0.35f;
+                this.leftLeg.pitch = 0.28f;
+                this.rightLeg.pitch = -0.22f;
+                this.hat.copyTransform(this.head);
+                this.jacket.copyTransform(this.body);
+                this.rightPants.copyTransform(this.rightLeg);
+                this.leftPants.copyTransform(this.leftLeg);
+            }
+            this.rightSleeve.copyTransform(this.rightArm);
+            this.leftSleeve.copyTransform(this.leftArm);
+            return;
+        }
         if (!SegurarIncursaoVfx.estaSegurando(entidade.getUuid())) return;
 
         float respiro = (float) Math.sin(animationProgress * 0.22f) * 0.06f;

@@ -81,6 +81,7 @@ final class TelaMachado extends Screen {
                 } else {
                     TeiaCliente.trocar(client); // mesma tecla para a teia
                     AneisCliente.trocar(client); // e para os anéis
+                    MagnetoCliente.trocar(client); // e para o Magneto
                 }
             }
             while (ordenar.wasPressed()) client.setScreen(new TelaOrdem());

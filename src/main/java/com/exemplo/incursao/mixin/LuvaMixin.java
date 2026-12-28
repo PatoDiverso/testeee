@@ -1,9 +1,11 @@
 package com.exemplo.incursao.mixin;
 
 import com.exemplo.incursao.AneisPoderes;
+import com.exemplo.incursao.MagnetoPoderes;
 import com.exemplo.incursao.Teia;
 import com.exemplo.incursao.client.AneisModelo;
 import com.exemplo.incursao.client.LuvaModelo;
+import com.exemplo.incursao.client.MagnetoModelo;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
@@ -22,6 +24,8 @@ public class LuvaMixin {
             LuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, true, m, v, luz);
         if (AneisPoderes.equipado(p))
             AneisModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, true, m, v);
+        if (MagnetoPoderes.equipado(p))
+            MagnetoModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, true, m, v, luz);
     }
 
     @Inject(method = "renderLeftArm", at = @At("TAIL"))
@@ -30,5 +34,7 @@ public class LuvaMixin {
             LuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, false, m, v, luz);
         if (AneisPoderes.equipado(p))
             AneisModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, false, m, v);
+        if (MagnetoPoderes.equipado(p))
+            MagnetoModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, false, m, v, luz);
     }
 }

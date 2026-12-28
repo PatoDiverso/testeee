@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IAI",
+    "RNR",
+    "ILI"
+  ],
+  "key": {
+    "I": { "item": "minecraft:iron_block" },
+    "A": { "item": "minecraft:amethyst_shard" },
+    "R": { "item": "minecraft:redstone_block" },
+    "N": { "item": "minecraft:nether_star" },
+    "L": { "item": "minecraft:lapis_block" }
+  },
+  "result": {
+    "item": "incursao:luvas_magneto",
+    "count": 1
+  }
+}
