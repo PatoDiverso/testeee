@@ -278,10 +278,31 @@ final class Viagem {
     }
 
     static void exilarNoEspaco(ServerPlayerEntity p) {
+        exilarPerto(p, Cosmos.CASA.pos(), "§4§lA TERRA SE PARTIU", "§7Você foi lançado entre os destroços em órbita.");
+    }
+
+    /** Ejeção dramática para a órbita logo ao lado do planeta destruído (~1,1 km, nunca 100 km). */
+    static void exilarPerto(ServerPlayerEntity p, net.minecraft.util.math.Vec3d centroPlaneta,
+                            String titulo, String subtitulo) {
         ServerWorld e = p.server.getWorld(ESPACO);
-        e.getChunk(0, 0);
+        net.minecraft.util.math.Vec3d destino = centroPlaneta.add(0, 420, 1000);
+        e.getChunk(BlockPos.ofFloored(destino));
         p.addCommandTag(NO_ESPACO);
-        NaveVoadora.transferir(p, e, new net.minecraft.util.math.Vec3d(1.5, 100, 0.5));
-        p.sendMessage(Text.literal("§8Só restam a nave e o vazio."), false);
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                net.minecraft.entity.effect.StatusEffects.RESISTANCE, 240, 4, false, false));
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                net.minecraft.entity.effect.StatusEffects.DARKNESS, 45, 0, false, false));
+        p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal(titulo)));
+        p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.SubtitleS2CPacket(Text.literal(subtitulo)));
+        p.playSound(net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE, net.minecraft.sound.SoundCategory.MASTER, 1.5f, 0.45f);
+        p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.MASTER, 1.2f, 0.5f);
+        NaveVoadora.transferir(p, e, destino);
+        // Vira o jogador para encarar o planeta explodindo bem à sua frente
+        double dx = centroPlaneta.x - destino.x;
+        double dz = centroPlaneta.z - destino.z;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        p.setYaw(yaw);
+        p.setPitch(18f);
+        p.sendMessage(Text.literal("§8Só restam a nave e os destroços."), false);
     }
 }

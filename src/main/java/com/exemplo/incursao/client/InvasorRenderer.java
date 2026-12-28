@@ -1,6 +1,8 @@
 package com.exemplo.incursao.client;
 
 import com.exemplo.incursao.Invasor;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.render.entity.BipedEntityRenderer;
 import net.minecraft.client.render.entity.EntityRendererFactory;
 import net.minecraft.client.render.entity.feature.ArmorFeatureRenderer;
@@ -20,6 +22,14 @@ final class InvasorRenderer extends BipedEntityRenderer<Invasor, PlayerEntityMod
 
     @Override
     public Identifier getTexture(Invasor e) {
+        var skin = e.skinJogador();
+        if (skin.isPresent()) {
+            var rede = MinecraftClient.getInstance().getNetworkHandler();
+            if (rede != null) {
+                PlayerListEntry entry = rede.getPlayerListEntry(skin.get());
+                if (entry != null) return entry.getSkinTexture();
+            }
+        }
         int p = e.persona();
         // os dois últimos usam as skins padrão do jogo
         if (p == 8) return new Identifier("textures/entity/player/wide/alex.png");

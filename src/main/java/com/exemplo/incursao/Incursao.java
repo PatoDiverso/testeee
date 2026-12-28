@@ -36,9 +36,12 @@ public final class Incursao {
     private static final int EMPURRAO = 400; // 20 s até sumir no horizonte
     private static BlockPos nucleo;
     private static BlockState blocoOriginal;
+    private static int bombaTempo, bombaTotal;
     private static final List<UUID> invasores = new ArrayList<>();
     private static final ServerBossBar barra = new ServerBossBar(
             Text.literal("INCURSÃO"), BossBar.Color.RED, BossBar.Style.NOTCHED_10);
+    private static final ServerBossBar barraBomba = new ServerBossBar(
+            Text.literal("BOMBA INIMIGA"), BossBar.Color.PURPLE, BossBar.Style.NOTCHED_6);
 
     public static boolean iniciar(MinecraftServer server, int segundos) {
         ServerWorld mundo = server.getOverworld();
@@ -107,22 +110,43 @@ public final class Incursao {
             Paz.quebrarTregua();
         }
 
-        // núcleo destruído: o mundo está salvo
+        // núcleo destruído: desarma a bomba deles, MAS NÃO destrói a outra Terra!
         if (nucleo != null && tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
-            avisar(server, "§a§lBomba deles destruída! §aA sua explodiu do outro lado.");
-            avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
+            avisar(server, "§a§lBomba deles desarmada! §eA sua Terra está segura por enquanto — a incursão continua!");
             if (mundo.getBlockState(nucleo).isAir()) mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
+            for (ServerPlayerEntity p : mundo.getPlayers())
+                p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.0f, 1.2f);
             nucleo = null;
-            cutscene(server, 7f);
-            for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) Viagem.exilarNoEspaco(p);
-            encerrar(server);
-            return;
+            bombaTempo = bombaTotal = 0;
+            barraBomba.clearPlayers();
+        }
+        // timer da bomba inimiga: se chegar a zero, ela explode e destrói a sua Terra!
+        if (nucleo != null && tempo < total) {
+            if (bombaTempo > 0) {
+                bombaTempo--;
+                int seg = (bombaTempo + 19) / 20;
+                barraBomba.setPercent(Math.max(0f, (float) bombaTempo / Math.max(1, bombaTotal)));
+                barraBomba.setName(Text.literal(String.format("§d§lBOMBA INIMIGA - explode em %d:%02d", seg / 60, seg % 60)));
+                for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                    if (p.getWorld().getRegistryKey() == World.OVERWORLD) barraBomba.addPlayer(p);
+                    else barraBomba.removePlayer(p);
+                }
+                if (bombaTempo == 0) {
+                    barraBomba.clearPlayers();
+                    bombaExplodiuSuaTerra(server, mundo);
+                    return;
+                }
+            }
+        } else {
+            barraBomba.clearPlayers();
         }
         if (tempo >= total) {
             // 22 s de colisão jogável: o mundo se desfaz em volta antes do fim
             if (tempo == total) {
                 Missao.prender(server);
                 barra.clearPlayers();
+        barraBomba.clearPlayers();
+        bombaTempo = bombaTotal = 0;
                 for (ServerPlayerEntity p : naSuperficie(server))
                     p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
                             net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
@@ -144,10 +168,11 @@ public final class Incursao {
             protegerBomba(mundo, nucleo, 2);
         }
         if (nucleo != null && tempo % 20 == 0) {
+            int seg = (Math.max(0, bombaTempo) + 19) / 20;
             for (ServerPlayerEntity p : mundo.getPlayers()) {
                 int d = (int) Math.sqrt(p.getBlockPos().getSquaredDistance(nucleo));
-                p.sendMessage(Text.literal("§dBomba deles a " + d + " blocos §7(X " + nucleo.getX()
-                        + " Z " + nucleo.getZ() + ")"), true);
+                p.sendMessage(Text.literal(String.format("§dBomba deles: §c%d:%02d §7| §d%d blocos §7(X %d Z %d)",
+                        seg / 60, seg % 60, d, nucleo.getX(), nucleo.getZ())), true);
             }
         }
 
@@ -241,7 +266,7 @@ public final class Incursao {
         enviarSync(server, novaTerra ? 5f : 3f);
         for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers()))
             NaveVoadora.transferir(p, server.getWorld(novaTerra ? Cosmos.NOVA : Cosmos.ESPACO),
-                    new Vec3d(4.5, 180, 0.5));
+                    novaTerra ? new Vec3d(4.5, 180, 0.5) : Cosmos.CASA.pos().add(0, 420, 1000));
     }
 
     private static void enviarSync(MinecraftServer server, float valor) {
@@ -295,15 +320,22 @@ public final class Incursao {
         if (!ativa) return;
         avisar(server, "§a§lDETONAÇÃO REMOTA! §aA bomba explodiu na outra Terra.");
         avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
+        avisar(server, "§cOs invasores que restaram na sua Terra não têm mais casa — eles continuam lutando!");
         ServerWorld mundo = server.getOverworld();
         if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
         nucleo = null;
+        bombaTempo = bombaTotal = 0;
+        barraBomba.clearPlayers();
+        float progAgora = progressoAtual();
         cutscene(server, 7f);
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
             p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.5f, 0.5f);
-        for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) Viagem.exilarNoEspaco(p);
-        encerrar(server);
+        Vec3d posOutra = Cosmos.outra(Math.max(0f, progAgora)).pos();
+        for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers()))
+            Viagem.exilarPerto(p, posOutra, "§a§lMUNDO DESTRUÍDO!", "§7Você foi lançado para fora da explosão em órbita.");
+        // manterInvasores = true: os invasores sobreviventes NÃO somem ao destruir o planeta deles!
+        encerrar(server, false);
     }
 
     static void plantarBomba(MinecraftServer server, ServerPlayerEntity p) {
@@ -341,11 +373,16 @@ public final class Incursao {
         }
 
         mundo.setBlockState(nucleo, Blocks.CRYING_OBSIDIAN.getDefaultState());
+        // Timer próprio da bomba inimiga: sempre menor que o tempo restante da incursão
+        int restanteIncursao = Math.max(200, total - tempo);
+        bombaTotal = Math.min(3600, Math.max(120, Math.min(restanteIncursao - 100, restanteIncursao * 2 / 3)));
+        bombaTempo = bombaTotal;
         // Escolta inicial protegendo a bomba
         protegerBomba(mundo, nucleo, 3);
         p.giveItemStack(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_PICKAXE));
-        avisar(server, "§4§lELES PLANTARAM UMA BOMBA FORTIFICADA! §cQuebre a obsidiana chorona protegida por guardas em X "
-                + nucleo.getX() + " Y " + nucleo.getY() + " Z " + nucleo.getZ());
+        int seg = (bombaTempo + 19) / 20;
+        avisar(server, String.format("§4§lELES PLANTARAM UMA BOMBA FORTIFICADA! §cExplode em %d:%02d — quebre a obsidiana chorona em X %d Y %d Z %d",
+                seg / 60, seg % 60, nucleo.getX(), nucleo.getY(), nucleo.getZ()));
     }
 
     /** Spawna guardas da bomba ao redor do núcleo, respeitando o limite de invasores. */
@@ -396,6 +433,43 @@ public final class Incursao {
         }
     }
 
+    /** Quando a bomba inimiga explode antes da colisão: só a SUA Terra cai; a deles sobrevive. */
+    private static void bombaExplodiuSuaTerra(MinecraftServer server, ServerWorld mundo) {
+        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        avisar(server, "§4§lA BOMBA DELES DETONOU ANTES DA COLISÃO!");
+        avisar(server, "§cA sua Terra foi destruída. §7Do outro lado, o céu deles voltou a ficar azul.");
+        if (nucleo != null && mundo.isChunkLoaded(nucleo))
+            mundo.createExplosion(null, nucleo.getX() + 0.5, nucleo.getY() + 0.5, nucleo.getZ() + 0.5,
+                    8f, destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+        for (ServerPlayerEntity p : List.copyOf(mundo.getPlayers())) {
+            for (int i = 0; i < 8; i++) {
+                BlockPos pos = posicaoPerto(mundo, p.getBlockPos(), 8, 28);
+                mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 5f,
+                        destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+            }
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION_EMITTER,
+                    p.getX(), p.getY() + 1, p.getZ(), 3, 2, 1, 2, 0);
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA,
+                    p.getX(), p.getY() + 2, p.getZ(), 35, 5, 3, 5, 0.2);
+            Viagem.exilarPerto(p, Cosmos.CASA.pos(), "§4§lSUA TERRA CAIU", "§7A bomba deles explodiu. Só restou o mundo deles.");
+        }
+        // Quem já estava na outra Terra continua vivo lá — ela sobreviveu!
+        Ruina.nivel(server, 4);
+        ativa = false;
+        destruida = true;
+        novaTerra = false;
+        if (nucleo != null && mundo.isChunkLoaded(nucleo))
+            mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
+        nucleo = null;
+        bombaTempo = bombaTotal = 0;
+        barra.clearPlayers();
+        barraBomba.clearPlayers();
+        depois = 6000;
+        mundo.setWeather(6000, 0, false, false);
+        cutscene(server, 3f);
+        avisar(server, "§7Depois do fim. §8(Apenas a Terra deles sobreviveu. /incursao parar restaura a sua)");
+    }
+
     private static void colidir(MinecraftServer server, ServerWorld mundo) {
         boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
         avisar(server, "§4§lCOLISÃO!");
@@ -407,7 +481,13 @@ public final class Incursao {
                 onde.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
                         destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
             }
-            Viagem.exilarNoEspaco(p);
+            onde.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION_EMITTER,
+                    p.getX(), p.getY() + 1, p.getZ(), 3, 2, 1, 2, 0);
+            onde.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA,
+                    p.getX(), p.getY() + 2, p.getZ(), 40, 6, 3, 6, 0.2);
+            Vec3d centroPlaneta = onde.getRegistryKey() == Missao.OUTRA
+                    ? Cosmos.outra(1f).pos() : Cosmos.CASA.pos();
+            Viagem.exilarPerto(p, centroPlaneta, "§4§lCOLISÃO!", "§7O planeta se partiu sob os seus pés.");
         }
         Ruina.nivel(server, 4);
         ativa = false;
@@ -416,6 +496,8 @@ public final class Incursao {
         if (nucleo != null && mundo.isChunkLoaded(nucleo))
             mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
         barra.clearPlayers();
+        barraBomba.clearPlayers();
+        bombaTempo = bombaTotal = 0;
         depois = 6000;
         mundo.setWeather(6000, 0, false, false);
         avisar(server, "§7Depois do fim. §8(5 minutos; a Terra só volta com /incursao parar)");
@@ -455,20 +537,28 @@ public final class Incursao {
     }
 
     public static void encerrar(MinecraftServer server) {
+        encerrar(server, true);
+    }
+
+    public static void encerrar(MinecraftServer server, boolean limparInvasores) {
         if (!ativa && depois == 0) return;
         depois = 0;
         ativa = false;
         empurrando = false;
+        bombaTempo = bombaTotal = 0;
+        barraBomba.clearPlayers();
         ServerWorld mundo = server.getOverworld();
         if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
-        for (UUID id : invasores) {
-            Entity e = mundo.getEntity(id);
-            if (e != null) e.discard();
+        if (limparInvasores) {
+            for (UUID id : invasores) {
+                Entity e = mundo.getEntity(id);
+                if (e != null) e.discard();
+            }
+            invasores.clear();
         }
-        invasores.clear();
         Missao.encerrar(server);
-        Melancolia.encerrar(mundo);
+        Melancolia.encerrar(mundo, limparInvasores);
         Paz.encerrar(mundo);
         Ruina.parar(server);
         mundo.setWeather(6000, 0, false, false);

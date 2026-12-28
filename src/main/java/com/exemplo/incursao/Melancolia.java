@@ -48,6 +48,7 @@ final class Melancolia {
     private static final List<Meteoro> meteoros = new ArrayList<>();
 
     private static final List<UUID> inimigos = new ArrayList<>();
+    private static final Set<UUID> chefesSpawnados = new HashSet<>();
     private static boolean chefeVeio;
 
     private static final Map<BlockPos, Integer> queimando = new HashMap<>();
@@ -224,15 +225,18 @@ final class Melancolia {
                 for (int i = 0; i < 1 + (int) (2 * progresso) && inimigos.size() < 9; i++)
                     soldado(mundo, p, tipos[mundo.random.nextInt(tipos.length)], "§cSoldado da outra Terra");
             }
-            if (!chefeVeio && progresso > 0.6f) {
-                MobEntity chefe = soldado(mundo, p, Invasor.TIPO, "§4§lO Último Guardião");
+            // Um boss espelho ("O Último Guardião") por jogador online, com a skin e o nick reais do player!
+            if (progresso > 0.6f && chefesSpawnados.add(p.getUuid())) {
+                MobEntity chefe = soldado(mundo, p, Invasor.TIPO, "§4§l" + p.getName().getString());
                 if (chefe != null) {
                     chefeVeio = true;
+                    if (chefe instanceof Invasor inv) inv.definirSkinJogador(p.getUuid());
+                    chefe.setCustomNameVisible(true);
                     chefe.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(150);
                     chefe.setHealth(150);
                     chefe.equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
                     chefe.equipStack(EquipmentSlot.CHEST, new ItemStack(Items.NETHERITE_CHESTPLATE));
-                    p.sendMessage(Text.literal("§4O Último Guardião: §7\"Eu também tenho quem proteger.\""), false);
+                    p.sendMessage(Text.literal("§4" + p.getName().getString() + " §7(do outro universo): \"Eu também tenho quem proteger.\""), false);
                 }
             }
         }
@@ -369,6 +373,10 @@ final class Melancolia {
     }
 
     static void encerrar(ServerWorld mundo) {
+        encerrar(mundo, true);
+    }
+
+    static void encerrar(ServerWorld mundo, boolean limparInimigos) {
         focos.clear();
         meteoros.clear();
         fendas.clear();
@@ -378,12 +386,15 @@ final class Melancolia {
         }
         rochas.clear();
         queimando.clear();
-        for (UUID id : inimigos) {
-            Entity e = mundo.getEntity(id);
-            if (e != null) e.discard();
+        if (limparInimigos) {
+            for (UUID id : inimigos) {
+                Entity e = mundo.getEntity(id);
+                if (e != null) e.discard();
+            }
+            inimigos.clear();
         }
-        inimigos.clear();
         chefeVeio = false;
+        chefesSpawnados.clear();
         for (UUID id : ecos) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();

@@ -57,6 +57,8 @@ final class Paz {
     /** Enquanto for falso, ninguém da outra Terra ataca. */
     static boolean hostis() { return hostis; }
 
+    static boolean ehEmissario(UUID id) { return emissarios.contains(id); }
+
     static void quebrarTregua() { hostis = true; }
 
     static void registrar() {
@@ -171,10 +173,17 @@ final class Paz {
         }
         if (falhou) { // também pega os que estavam em chunk descarregado
             for (UUID id : emissarios)
-                if (mundo.getEntity(id) instanceof Invasor v && v.isAiDisabled()) v.enfurecer();
+                if (mundo.getEntity(id) instanceof Invasor v && (v.isAiDisabled() || v.isInvulnerable())) v.enfurecer();
             return;
         }
         if (!emissarios.isEmpty()) {
+            // se algum emissário existente ainda veio salvo como preso/invulnerável, solta agora
+            for (UUID id : emissarios) {
+                if (mundo.getEntity(id) instanceof Invasor v) {
+                    if (v.isAiDisabled()) v.setAiDisabled(false);
+                    if (v.isInvulnerable()) v.setInvulnerable(false);
+                }
+            }
             if (!respondeu && !hostis && ++espera >= PACIENCIA) {
                 hostis = true;
                 Incursao.avisar(mundo.getServer(), "§cSem resposta. A outra Terra começou a atacar. §7Ainda dá para negociar.");
@@ -184,16 +193,21 @@ final class Paz {
         }
         if (tempo < total / 10 || mundo.getPlayers().isEmpty()) return;
         BlockPos centro = mundo.getPlayers().get(0).getBlockPos();
-        BlockPos base = Incursao.posicaoPerto(mundo, centro, 6, 10);
+        BlockPos base = Incursao.posicaoPerto(mundo, centro, 8, 12);
         for (int i = 0; i < NOMES.length; i++) {
-            Invasor v = Invasor.TIPO.spawn(mundo, Incursao.posicaoPerto(mundo, base, 1, 3), SpawnReason.EVENT);
+            // Espaça os três emissários para não nascerem empilhados no mesmo bloco
+            int dx = (i - 1) * 3;
+            int dz = i == 1 ? 2 : -1;
+            BlockPos posEm = mundo.getTopPosition(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,
+                    base.add(dx, 0, dz));
+            Invasor v = Invasor.TIPO.spawn(mundo, posEm, SpawnReason.EVENT);
             if (v == null) continue;
             v.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             v.equipStack(EquipmentSlot.HEAD, ItemStack.EMPTY);
             v.setCustomName(Text.literal("§b" + NOMES[i]));
             v.setCustomNameVisible(true);
-            v.setAiDisabled(true);
-            v.setInvulnerable(true);
+            v.setAiDisabled(false);
+            v.setInvulnerable(false);
             v.setPersistent();
             v.setGlowing(true);
             emissarios.add(v.getUuid());

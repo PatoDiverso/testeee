@@ -51,6 +51,8 @@ public class Invasor extends HostileEntity {
     private static final int ARQUEIRA = 2, ARQUEIRA_2 = 8;
     private static final TrackedData<Integer> PERSONA =
             DataTracker.registerData(Invasor.class, TrackedDataHandlerRegistry.INTEGER);
+    private static final TrackedData<java.util.Optional<UUID>> JOGADOR_SKIN =
+            DataTracker.registerData(Invasor.class, TrackedDataHandlerRegistry.OPTIONAL_UUID);
     private static long proximaFala;
 
     private boolean nomeado, rendido, jaSeRendeu, jaFalouAchei;
@@ -101,6 +103,11 @@ public class Invasor extends HostileEntity {
     }
 
     private String nick() {
+        var skin = dataTracker.get(JOGADOR_SKIN);
+        if (skin.isPresent() && getWorld() instanceof ServerWorld mundo) {
+            var p = mundo.getServer().getPlayerManager().getPlayer(skin.get());
+            if (p != null) return p.getName().getString();
+        }
         return NOMES[persona()];
     }
 
@@ -158,10 +165,20 @@ public class Invasor extends HostileEntity {
         return !isAiDisabled();
     }
 
+    public void definirSkinJogador(UUID id) {
+        dataTracker.set(JOGADOR_SKIN, java.util.Optional.ofNullable(id));
+        nomeado = true; // evita sobrescrever o nick real do jogador com um apelido aleatório
+    }
+
+    public java.util.Optional<UUID> skinJogador() {
+        return dataTracker.get(JOGADOR_SKIN);
+    }
+
     @Override
     protected void initDataTracker() {
         super.initDataTracker();
         dataTracker.startTracking(PERSONA, 0);
+        dataTracker.startTracking(JOGADOR_SKIN, java.util.Optional.empty());
     }
 
     @Override
@@ -186,6 +203,7 @@ public class Invasor extends HostileEntity {
         super.writeCustomDataToNbt(nbt);
         nbt.putInt("Persona", persona());
         nbt.putBoolean("Nomeado", nomeado);
+        dataTracker.get(JOGADOR_SKIN).ifPresent(id -> nbt.putUuid("SkinJogador", id));
     }
 
     @Override
@@ -193,6 +211,7 @@ public class Invasor extends HostileEntity {
         super.readCustomDataFromNbt(nbt);
         dataTracker.set(PERSONA, nbt.getInt("Persona"));
         nomeado = nbt.getBoolean("Nomeado");
+        if (nbt.containsUuid("SkinJogador")) dataTracker.set(JOGADOR_SKIN, java.util.Optional.of(nbt.getUuid("SkinJogador")));
     }
 
     @Override
@@ -222,6 +241,7 @@ public class Invasor extends HostileEntity {
     @Override
     public boolean canTarget(LivingEntity alvo) {
         if (rendido || (tregua > 0 && alvo.getUuid().equals(amigo))) return false;
+        if (Paz.ehEmissario(getUuid()) && !Paz.hostis()) return false;
         return super.canTarget(alvo);
     }
 
@@ -431,6 +451,10 @@ public class Invasor extends HostileEntity {
         boolean ferido = super.damage(fonte, quanto);
         if (!ferido || !isAlive() || getWorld().isClient) return ferido;
         PlayerEntity p = fonte.getAttacker() instanceof PlayerEntity pl ? pl : null;
+        if (p != null && Paz.ehEmissario(getUuid()) && !Paz.hostis()) {
+            Paz.quebrarTregua();
+            enfurecer();
+        }
         if (p != null && arqueiro()) {
             for (Invasor i : aliados(20)) if (!i.arqueiro() && i.canTarget(p)) i.setTarget(p);
         }
