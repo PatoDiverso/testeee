@@ -15,14 +15,16 @@ final class TelaDobra extends Screen {
 
     @Override
     protected void init() {
+        int linha = 0;
         for (int i = 0; i < Cosmos.CORPOS.length; i++) {
+            if (i == 1 && IncursaoClient.progresso < 0) continue;
             int destino = i;
             addDrawableChild(ButtonWidget.builder(Text.literal(Cosmos.CORPOS[i].nome()), botao -> {
                 PacketByteBuf buf = PacketByteBufs.create();
                 buf.writeInt(destino);
                 ClientPlayNetworking.send(new Identifier("incursao", "dobra"), buf);
                 close();
-            }).dimensions(width / 2 - 100, height / 2 - 30 + i * 24, 200, 20).build());
+            }).dimensions(width / 2 - 100, height / 2 - 30 + linha++ * 24, 200, 20).build());
         }
     }
 

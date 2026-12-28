@@ -89,7 +89,7 @@ final class EspacoCliente {
         {
             planeta(b, m, new Vector3f(20, 45, -60), 9, 0);
             float p = IncursaoClient.progresso; // a outra cresce no céu da Lua
-            if (p >= 0) planeta(b, m, new Vector3f(-30, 40, -60), 1.5f + 10 * p, 1);
+            if (p >= 0) planeta(b, m, new Vector3f(-30, 40, -60), (1.5f + 10 * p) * IncursaoClient.nasce(ctx.tickDelta()), 1);
         }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso)));
@@ -107,6 +107,12 @@ final class EspacoCliente {
             if (c.raio() / d < 0.002) continue;
             Vector3f o = new Vector3f((float) (rel.x * k), (float) (rel.y * k), (float) (rel.z * k));
             float lado = (float) (c.raio() * k);
+            if (c.tipo() == 1 && choque < 0) {
+                float n = IncursaoClient.nasce(tick);
+                if (n > 0) planeta(b, m, o, lado * n, 1);
+                IncursaoClient.fenda(b, m, o, lado * 6, tick); // longe ela é um ponto: efeito bem maior
+                continue;
+            }
             if (c.tipo() < 3) {
                 if (c.tipo() < 2) planeta(b, m, o, lado, c.tipo());
                 else cubo(b, m, o, lado, c.tipo(), 0); // Lua

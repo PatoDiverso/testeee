@@ -25,21 +25,17 @@ public final class Cosmos {
     public static final List<Corpo> ASTEROIDES = new ArrayList<>();
     static {
         Random r = new Random(616);
-        while (ASTEROIDES.size() < 140) {
-            Vec3d p = new Vec3d(100000 + r.nextGaussian() * 500, 1200 + r.nextGaussian() * 250, -800 - r.nextDouble() * 2600);
-            boolean livre = true; // nada em cima dos planetas nem dos pontos de chegada
-            for (Corpo c : CORPOS)
+        for (int tentativa = 0; tentativa < 5000 && ASTEROIDES.size() < 260; tentativa++) {
+            double ang = r.nextDouble() * Math.PI * 2;
+            double d = Math.sqrt(r.nextDouble()) * 9000; // raiz: mesma densidade perto e longe
+            Vec3d p = CASA.pos().add(Math.cos(ang) * d, (r.nextDouble() - 0.5) * 1800, Math.sin(ang) * d);
+            double raio = 6 + Math.pow(r.nextDouble(), 3) * 45;
+            boolean livre = true; // nada em cima dos planetas, das chegadas nem de outra rocha
+            for (Corpo c : new Corpo[]{CASA, LUA})
                 if (p.distanceTo(c.pos()) < c.raio() * 1.8 + 80 || p.distanceTo(orbita(c)) < 120) livre = false;
-            if (livre) ASTEROIDES.add(new Corpo("", p, 4 + Math.pow(r.nextDouble(), 3) * 30, 3));
-        }
-    }
-
-    static { // cinturão no caminho até a outra Terra
-        Random r = new Random(3597);
-        for (int i = 0; i < 160; i++) {
-            double z = -4000 - r.nextDouble() * 24000;
-            Vec3d p = new Vec3d(100000 + r.nextGaussian() * 450, 1000 - z * 0.05 + r.nextGaussian() * 300, z);
-            ASTEROIDES.add(new Corpo("", p, 6 + Math.pow(r.nextDouble(), 3) * 70, 3));
+            for (Corpo a : ASTEROIDES)
+                if (p.distanceTo(a.pos()) < raio + a.raio() + 350) livre = false;
+            if (livre) ASTEROIDES.add(new Corpo("", p, raio, 3));
         }
     }
 
@@ -58,6 +54,7 @@ public final class Cosmos {
     }
 
     public static Corpo[] corpos(float progresso) {
+        if (progresso < 0) return new Corpo[]{CASA, LUA};
         return new Corpo[]{CASA, outra(progresso), LUA};
     }
 

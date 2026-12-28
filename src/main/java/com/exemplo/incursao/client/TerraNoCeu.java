@@ -30,6 +30,7 @@ final class TerraNoCeu {
         Vector3f centro = new Vector3f(0, 0.65f + 0.35f * fim, -0.76f * (1 - fim)).normalize().mul(100);
         float raio = 8 + 46 * suave; // a distância é a mesma vista de qualquer um dos lados
         raio += (106 - raio) * fim;
+        if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
         if (fim > 0) centro.x += (float) Math.sin(t * 2.1f) * 0.6f * fim; // o céu treme
 
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);
@@ -84,6 +85,7 @@ final class TerraNoCeu {
                 Colisao.meteoro(b, m, de, queda, 0.6f + hash(i, 4, 4) * 1.1f);
             }
         }
+        if (!minha && !explodiu) IncursaoClient.fenda(b, m, centro, 16, ctx.tickDelta());
         tess.draw();
         RenderSystem.disableBlend();
         RenderSystem.enableCull();

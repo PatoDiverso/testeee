@@ -10,6 +10,26 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     static boolean depois;
+    static final int CHEGADA = 120; // ticks da fenda até a outra Terra aparecer inteira
+    static int surgindo = CHEGADA;
+
+    /** 0 = ainda não saiu da fenda, 1 = inteira. */
+    static float nasce(float delta) {
+        float q = Math.max(0, Math.min(1, (surgindo + delta - 40) / (CHEGADA - 40)));
+        return q * q * (3 - 2 * q);
+    }
+
+    /** A fenda que se abre no céu: raios convergindo e um clarão. */
+    static void fenda(net.minecraft.client.render.BufferBuilder b, org.joml.Matrix4f m, org.joml.Vector3f c, float r, float delta) {
+        if (surgindo >= CHEGADA) return;
+        float t = surgindo + delta, forca = (float) Math.max(0, Math.sin(Math.PI * t / CHEGADA));
+        for (int i = 0; i < 6; i++) {
+            double g = i * Math.PI / 3 + t * 0.05;
+            Colisao.raios(b, m, new org.joml.Vector3f(c).add((float) Math.cos(g) * r * 2.5f, (float) Math.sin(g) * r * 2.5f, 0),
+                    c, r, t + i * 11, forca);
+        }
+        Colisao.clarao(b, m, c, r * forca, forca);
+    }
     private static int relogio;
 
     @Override
@@ -30,6 +50,7 @@ public class IncursaoClient implements ClientModInitializer {
                 else if (p == 2) Colisao.choque = 0;
                 else {
                     depois = p > 1;
+                    if (progresso < 0 && p >= 0 && p < 0.02f) surgindo = 0; // só no começo, não ao entrar no meio
                     progresso = depois ? 1 : p;
                     if (!depois && p >= 0 && p < 0.99f) Colisao.limpar(); // nova incursão
                 }
@@ -43,6 +64,7 @@ public class IncursaoClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.isPaused()) return;
             relogio++;
+            if (surgindo < CHEGADA) surgindo++;
             Ventania.tick(client, depois || client.world != null
                     && client.world.getRegistryKey() == com.exemplo.incursao.Cosmos.ESPACO ? -1 : progresso);
             Trilha.tick(client);
