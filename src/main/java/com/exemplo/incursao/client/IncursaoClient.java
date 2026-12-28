@@ -9,7 +9,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
-    static boolean depois;
+    static boolean depois, semTerra;
     static final int CHEGADA = 120; // ticks da fenda até a outra Terra aparecer inteira
     static int surgindo = CHEGADA;
 
@@ -38,6 +38,7 @@ public class IncursaoClient implements ClientModInitializer {
         TelaMachado.registrar();
         TeiaCliente.registrar();
         Feixe.registrar();
+        Salto.registrar();
         net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(
                 NaveRenderer.CAMADA, NaveModel::getTexturedModelData);
         net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry.register(
@@ -51,8 +52,13 @@ public class IncursaoClient implements ClientModInitializer {
                     Colisao.vitoria = 0;
                     Colisao.ondeExplodiu = Math.max(0, progresso);
                 } else if (p == 3) { // sua Terra destruída (vale para quem entrou depois)
+                    semTerra = true;
                     if (Colisao.choque < 0) Colisao.choque = 6000;
-                } else if (p == 4) Colisao.limpar(); // restaurada
+                } else if (p == 4 || p == 5) { // restaurada, ou achada em outro universo
+                    if (p == 5 && semTerra) Salto.chegar();
+                    if (p == 4 || semTerra) Colisao.limpar();
+                    semTerra = false;
+                }
                 else if (p == 2) Colisao.choque = 0;
                 else {
                     depois = p > 1;
@@ -64,7 +70,7 @@ public class IncursaoClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             progresso = -1f;
-            depois = false;
+            depois = semTerra = false;
             Colisao.limpar();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {

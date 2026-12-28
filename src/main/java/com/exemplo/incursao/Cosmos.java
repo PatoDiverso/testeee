@@ -14,6 +14,11 @@ public final class Cosmos {
     public static final RegistryKey<World> ESPACO =
             RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "espaco"));
 
+    /** A Terra de outro universo, e a fenda no espaço que leva até ela. */
+    public static final RegistryKey<World> NOVA =
+            RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "nova_terra"));
+    public static final Vec3d FENDA = new Vec3d(94000, 2500, 4000);
+
     public record Corpo(String nome, Vec3d pos, double raio, int tipo) {}
 
     // longe da nave do exílio

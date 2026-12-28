@@ -107,6 +107,7 @@ final class EspacoCliente {
         if (choque >= 0 || vitoria >= 0) todos.removeIf(c -> c.tipo() == 1 || choque >= Colisao.QUEBRA && c.tipo() == 0);
         if (choque >= 0 && choque < Colisao.QUEBRA) todos.add(new Cosmos.Corpo("", inimiga, 300, 1));
         Feixe.encolher(todos);
+        if (vitoria >= 0) todos.removeIf(c -> c.nome().equals("Lua deles"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -122,6 +123,7 @@ final class EspacoCliente {
             }
             if (c.tipo() < 3) {
                 if (c.tipo() < 2) planeta(b, m, o, lado, c.tipo());
+                else if (IncursaoClient.semTerra && c.nome().equals("Lua")) luaRachada(b, m, o, lado);
                 else cubo(b, m, o, lado, c.tipo(), 0); // Lua
                 continue;
             }
@@ -131,6 +133,19 @@ final class EspacoCliente {
             for (int i = 0; i < 4; i++)
                 cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
+        }
+        if (IncursaoClient.semTerra && cam.x < 150000) { // a fenda para outro universo
+            Vec3d rel = Cosmos.FENDA.subtract(cam);
+            float k = (float) Math.min(1, 90 / rel.length());
+            Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
+            float fr = 180 * k, gira = ctx.world().getTime() + tick;
+            for (int i = 0; i < 8; i++) {
+                double g = i * Math.PI / 4 + gira * 0.04;
+                Colisao.raios(b, m, new Vector3f(o).add((float) Math.cos(g) * fr * 2, (float) Math.sin(g) * fr * 2, 0),
+                        o, fr, gira + i * 11, 0.8f);
+            }
+            Colisao.clarao(b, m, o, fr * (0.8f + 0.1f * (float) Math.sin(gira * 0.2f)), 1);
+            Colisao.bloco(b, m, o, fr * 0.45f, gira * 0.05f, 0x6A20C0, 0.9f);
         }
         if (Feixe.ligado() && cam.x < 150000) { // o raio visto do espaço
             Vec3d alvo = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
@@ -171,12 +186,33 @@ final class EspacoCliente {
             Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
             Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
             Colisao.explosao(b, m, o, 330 * k, vitoria + tick);
+            // a Lua deles vai junto
+            Vec3d dela = Cosmos.luaOutra(Colisao.ondeExplodiu, ctx.world().getTime()).pos().subtract(cam);
+            float kl = (float) Math.min(1, 90 / dela.length());
+            Colisao.estilhacos(b, m, new Vector3f((float) dela.x, (float) dela.y, (float) dela.z).mul(kl),
+                    150 * kl, vitoria + tick, 1, new Vector3f(0, -1, 0), Colisao.some(vitoria + tick, 600));
         }
         tess.draw();
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
+    }
+
+    /** Sem a sua Terra para segurar, a Lua se parte em oito e o miolo fica exposto. */
+    private static void luaRachada(BufferBuilder b, Matrix4f m, Vector3f c, float r) {
+        Colisao.clarao(b, m, c, r * 0.5f, 0.8f);
+        List<Vector3f> partes = new ArrayList<>();
+        for (int i = 0; i < 8; i++)
+            partes.add(new Vector3f((i & 1) * 2 - 1, (i >> 1 & 1) * 2 - 1, (i >> 2) * 2 - 1).mul(r * 0.68f).add(c));
+        partes.sort(Comparator.comparingDouble((Vector3f v) -> -v.lengthSquared()));
+        for (Vector3f v : partes) cubo(b, m, v, r * 0.48f, 2, 0);
+        Random q = new Random(3);
+        for (int i = 0; i < 60; i++) { // anel de pedras
+            double g = i * Math.PI / 30 + q.nextFloat() * 0.1;
+            Colisao.bloco(b, m, new Vector3f(c).add((float) Math.cos(g) * r * 2, (q.nextFloat() - 0.5f) * r * 0.3f,
+                    (float) Math.sin(g) * r * 2), r * (0.03f + q.nextFloat() * 0.07f), i, 0x8E8E94, 1);
+        }
     }
 
     private static void disco(BufferBuilder b, Matrix4f m, Vector3f d, float tam, int cor) {
@@ -291,6 +327,7 @@ final class EspacoCliente {
         float prog = IncursaoClient.progresso;
         List<Cosmos.Corpo> marcas = new ArrayList<>(List.of(Cosmos.corpos(prog, mc.world.getTime() + delta)));
         Feixe.encolher(marcas);
+        if (IncursaoClient.semTerra) marcas.add(new Cosmos.Corpo("Outro universo", Cosmos.FENDA, 150, 4));
         if (Colisao.choque >= Colisao.QUEBRA) marcas.removeIf(c -> c.tipo() == 0);
         for (Cosmos.Corpo c : marcas) {
             Vec3d rel = c.pos().subtract(cam.getPos());

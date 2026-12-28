@@ -88,15 +88,15 @@ public class NaveVoadora extends Entity {
             if (getControllingPassenger() instanceof PlayerEntity p) {
                 // a nave vira suavemente para onde você olha
                 setYaw(getYaw() + MathHelper.wrapDegrees(p.getYaw() - getYaw()) * 0.15f);
-                setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.15f);
+                setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.35f);
                 double max = turbo ? 1.6 : 0.7;
                 if (noEspaco()) max = turbo ? hiper() : 3;
-                Vec3d alvo = Vec3d.fromPolar(getPitch(), getYaw()).multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
+                Vec3d alvo = Vec3d.fromPolar(p.getPitch(), p.getYaw()) // direto no olhar.multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
                         .add(Vec3d.fromPolar(0, getYaw() - 90).multiply(p.sidewaysSpeed * 0.6))
                         .add(0, subir * 0.7, 0);
                 if (alvo.lengthSquared() > 1) alvo = alvo.normalize();
                 // acelera aos poucos; soltando as teclas, desliza (mais no espaço)
-                double resposta = alvo.lengthSquared() >= 0.01 ? 0.08 : noEspaco() ? 0.03 : 0.12;
+                double resposta = alvo.lengthSquared() >= 0.01 ? 0.15 : noEspaco() ? 0.03 : 0.12;
                 setVelocity(getVelocity().lerp(alvo.multiply(max), resposta));
             } else if (noEspaco()) {
                 setVelocity(getVelocity().multiply(0.9));
@@ -151,7 +151,7 @@ public class NaveVoadora extends Entity {
     private void turbinas() {
         double v = new Vec3d(getX() - prevX, getY() - prevY, getZ() - prevZ).length();
         if (v < 0.05) return;
-        Vec3d frente = Vec3d.fromPolar(getPitch(), getYaw());
+        Vec3d frente = Vec3d.fromPolar(0, getYaw()); // o casco fica nivelado
         Vec3d lado = Vec3d.fromPolar(0, getYaw() + 90);
         for (int s = -1; s <= 1; s += 2) {
             Vec3d o = getPos().add(0, 0.7, 0).subtract(frente.multiply(2.0)).add(lado.multiply(s * 0.45));
@@ -161,8 +161,14 @@ public class NaveVoadora extends Entity {
     }
 
     private void viajar(ServerPlayerEntity p) {
-        if (p.getCommandTags().contains(Viagem.NO_ESPACO) || ESPERA.containsKey(p.getUuid())) return;
+        if (ESPERA.containsKey(p.getUuid())) return;
         MinecraftServer s = p.getServer();
+        if (noEspaco() && Incursao.semCasa() && getPos().distanceTo(Cosmos.FENDA) < 200) { // atravessou a fenda
+            Incursao.acharTerra(s);
+            transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.CASA));
+            return;
+        }
+        if (p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
         if (!noEspaco()) {
             if (getY() < ALTURA_ESPACO) return;
             if (getWorld().getRegistryKey() == Cosmos.ESPACO) { // decolando da Lua
@@ -170,7 +176,7 @@ public class NaveVoadora extends Entity {
                 return;
             }
             boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
-            if (!la && getWorld().getRegistryKey() != World.OVERWORLD) return;
+            if (!la && getWorld().getRegistryKey() != World.OVERWORLD && getWorld().getRegistryKey() != Cosmos.NOVA) return;
             transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoAtual()) : Cosmos.CASA));
             return;
         }
@@ -181,13 +187,14 @@ public class NaveVoadora extends Entity {
             return;
         }
         for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.outra(Incursao.progressoAtual())}) {
-            if (c.tipo() == 1 && !Missao.aberta() || c.tipo() == 0 && Incursao.destruida()) continue;
+            if (c.tipo() == 1 && !Missao.aberta() || c.tipo() == 0 && Incursao.semCasa()) continue;
             if (Cosmos.distanciaCubo(getPos(), c) > c.raio() + 40) continue;
             boolean la = c.tipo() == 1;
-            ServerWorld mundo = la ? s.getWorld(Missao.OUTRA) : s.getOverworld();
-            BlockPos base = la ? Missao.chegarNaOutra(p) : Missao.pousoEmCasa(s);
+            boolean nova = !la && Incursao.novaTerra();
+            ServerWorld mundo = la ? s.getWorld(Missao.OUTRA) : nova ? s.getWorld(Cosmos.NOVA) : s.getOverworld();
+            BlockPos base = la ? Missao.chegarNaOutra(p) : nova ? BlockPos.ORIGIN : Missao.pousoEmCasa(s);
             transferir(p, mundo, new Vec3d(base.getX() + 4.5, 180, base.getZ() + 0.5));
-            if (!la) Missao.voltouParaCasa(p);
+            if (!la && !nova) Missao.voltouParaCasa(p);
         }
     }
 
@@ -280,6 +287,10 @@ public class NaveVoadora extends Entity {
     private static void dobrar(ServerPlayerEntity p, int destino) {
         if (!(p.getVehicle() instanceof NaveVoadora n) || !n.noEspaco()) {
             p.sendMessage(Text.literal("§7A dobra só funciona pilotando no espaço."), true);
+            return;
+        }
+        if (destino == 3 && Incursao.semCasa()) { // vale até para quem está exilado
+            transferir(p, p.getServerWorld(), Cosmos.FENDA.add(0, 0, 900));
             return;
         }
         if (destino < 0 || destino >= Cosmos.CORPOS.length || p.getCommandTags().contains(Viagem.NO_ESPACO)) return;

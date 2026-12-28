@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.UUID;
 
 public final class Incursao {
-    private static boolean ativa, destruida;
+    private static boolean ativa, destruida, novaTerra;
     private static int tempo, total, depois;
     private static boolean empurrando;
     private static int empurrao;
@@ -206,19 +206,29 @@ public final class Incursao {
         }
     }
 
-    static boolean destruida() { return destruida; }
+    static boolean semCasa() { return destruida && !novaTerra; }
+
+    static boolean novaTerra() { return novaTerra; }
+
+    static void acharTerra(MinecraftServer server) {
+        encerrar(server);
+        Missao.resgatar(server); // solta os exilados; quem está no espaço fica lá
+        novaTerra = true;
+        avisar(server, "§a§lOutro universo. Há uma Terra aqui, e ela está inteira.");
+    }
 
     public static void restaurar(MinecraftServer server) {
         if (!destruida) return;
-        destruida = false;
+        destruida = novaTerra = false;
         enviarSync(server, 4f);
     }
 
     /** Não existe mais Overworld: quem aparecer lá (renascer, portal, login) volta ao espaço. */
     private static void semTerra(MinecraftServer server) {
-        enviarSync(server, 3f);
+        enviarSync(server, novaTerra ? 5f : 3f);
         for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers()))
-            NaveVoadora.transferir(p, server.getWorld(Cosmos.ESPACO), new Vec3d(1.5, 100, 0.5));
+            NaveVoadora.transferir(p, server.getWorld(novaTerra ? Cosmos.NOVA : Cosmos.ESPACO),
+                    new Vec3d(4.5, 180, 0.5));
     }
 
     private static void enviarSync(MinecraftServer server, float valor) {
@@ -295,6 +305,7 @@ public final class Incursao {
         Ruina.nivel(server, 4);
         ativa = false;
         destruida = true;
+        novaTerra = false;
         if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
         barra.clearPlayers();
         depois = 6000;
