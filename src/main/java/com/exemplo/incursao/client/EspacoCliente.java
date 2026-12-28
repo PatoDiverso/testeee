@@ -204,37 +204,42 @@ final class EspacoCliente {
                 150 * k, t, 2, new Vector3f(0, -1, 0), opac);
     }
 
-    /** O céu visto do chão da Lua: as duas Terras, o choque e os destroços. */
+    /** O céu visto do chão da Lua: a outra Terra realmente se aproxima até colidir com a sua. */
     private static void ceuDaLua(BufferBuilder b, Matrix4f m, float tick) {
-        Vector3f casa = new Vector3f(20, 45, -60), la = new Vector3f(-30, 40, -60);
-        float p = IncursaoClient.progresso;
+        Vector3f casa = new Vector3f(20, 45, -60);
+        Vector3f longe = new Vector3f(-78, 30, -88); // ponto distante de origem no céu da Lua
+        Vector3f impacto = new Vector3f(casa).add(-14, -2, -4); // ponto exato de encontro das duas Terras
+        float p = Math.max(0f, Math.min(1f, IncursaoClient.progresso));
         int choque = Colisao.choque, vitoria = Colisao.vitoria;
-        float raioLa = 1.5f + 10 * Math.max(0, p);
+        // aproximação contínua conforme o progresso (não apenas crescendo parada no mesmo lugar)
+        Vector3f atual = new Vector3f(longe).lerp(impacto, p * p * (3 - 2 * p) * 0.72f + p * 0.28f);
+        float raioLa = 5.5f + 5.5f * p;
         if (choque >= Colisao.QUEBRA) {
             float t = choque - Colisao.QUEBRA + tick;
             if (t >= 600) return;
-            Vector3f meio = new Vector3f(casa).lerp(la, 0.3f);
-            Vector3f dele = new Vector3f(la).lerp(casa, 0.6f);
-            Colisao.estilhacos(b, m, casa, 9, t, 0, new Vector3f(dele).sub(casa), Colisao.some(t, 600));
-            Colisao.estilhacos(b, m, dele, 11.5f, t, 1, new Vector3f(casa).sub(dele), Colisao.some(t, 600));
-            Colisao.explosao(b, m, meio, 11, t);
+            Vector3f meio = new Vector3f(casa).lerp(impacto, 0.5f);
+            Colisao.estilhacos(b, m, casa, 9, t, 0, new Vector3f(impacto).sub(casa), Colisao.some(t, 600));
+            Colisao.estilhacos(b, m, impacto, 10.5f, t, 1, new Vector3f(casa).sub(impacto), Colisao.some(t, 600));
+            Colisao.explosao(b, m, meio, 10.5f, t);
             return;
         }
         planeta(b, m, casa, 9, 0);
         if (vitoria >= 0) {
-            Vector3f onde = new Vector3f(la);
-            float r = 1.5f + 10 * Colisao.ondeExplodiu;
+            float pv = Math.max(0f, Math.min(1f, Colisao.ondeExplodiu));
+            Vector3f onde = new Vector3f(longe).lerp(impacto, pv * pv * (3 - 2 * pv) * 0.72f + pv * 0.28f);
+            float r = 5.5f + 5.5f * pv;
             Colisao.estilhacos(b, m, onde, r, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
             Colisao.explosao(b, m, onde, r, vitoria + tick);
-        } else if (choque >= 0) { // a inimiga avança até a sua
-            float avanco = Math.min(1, (choque + tick) / Colisao.QUEBRA);
-            Vector3f dele = new Vector3f(la).lerp(casa, 0.6f * avanco);
-            planeta(b, m, dele, 11.5f, 1);
-            if (choque > 40) Colisao.raios(b, m, casa, dele, 12, choque + tick, (choque - 40) / 60f);
-        } else if (p >= 0) { // a outra cresce no céu da Lua
+        } else if (choque >= 0) { // avança suavemente do ponto atual até encostar na sua Terra
+            float avanco = Math.min(1f, (choque + tick) / Colisao.QUEBRA);
+            Vector3f dele = new Vector3f(atual).lerp(impacto, avanco);
+            planeta(b, m, dele, Math.max(raioLa, 10.5f), 1);
+            if (choque > 25) Colisao.raios(b, m, casa, dele, 12, choque + tick, Math.min(1f, (choque - 25) / 50f));
+        } else if (IncursaoClient.progresso >= 0) { // se aproxima pelo céu da Lua
             float e = Feixe.empurrao();
-            planeta(b, m, la, raioLa * IncursaoClient.nasce(tick) * (1 - e), 1);
-            if (Feixe.ligado()) Feixe.raio(b, m, casa, la);
+            Vector3f posLa = new Vector3f(atual).lerp(longe, e);
+            planeta(b, m, posLa, raioLa * IncursaoClient.nasce(tick) * Math.max(0.05f, 1 - e * 0.85f), 1);
+            if (Feixe.ligado()) Feixe.raio(b, m, casa, posLa);
         }
     }
 
