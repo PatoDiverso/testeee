@@ -21,7 +21,6 @@ import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-import java.util.HashMap;
 
 /** Machado da Bifrost, Árvore da Vida e exílio. */
 final class Viagem {
@@ -274,9 +273,8 @@ final class Viagem {
     static void exilarNoEspaco(ServerPlayerEntity p) {
         ServerWorld e = p.server.getWorld(ESPACO);
         e.getChunk(0, 0);
-        Missao.construir(e, new BlockPos(0, 100, 0), new HashMap<>());
         p.addCommandTag(NO_ESPACO);
-        p.teleport(e, 1.5, 100, 0.5, 0, 0);
+        NaveVoadora.transferir(p, e, new net.minecraft.util.math.Vec3d(1.5, 100, 0.5));
         p.sendMessage(Text.literal("§8Só restam a nave e o vazio."), false);
     }
 }

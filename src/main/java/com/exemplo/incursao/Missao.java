@@ -102,11 +102,11 @@ public final class Missao {
             boolean la = world.getRegistryKey() == OUTRA;
 
             if (item.isOf(IncursaoMod.NAVE)) {
-                if (aberta && !la && naveAqui == null && world.getRegistryKey() == World.OVERWORLD) {
+                if (world.getRegistryKey() == World.OVERWORLD) {
                     naveAqui = pos.up();
-                    NaveVoadora.garantir(p.getServerWorld(), naveAqui);
+                    NaveVoadora.criar(p.getServerWorld(), naveAqui);
                     item.decrement(1);
-                } else p.sendMessage(Text.literal("§7A nave só pode ser montada na sua Terra, durante uma incursão, e uma vez."), true);
+                } else p.sendMessage(Text.literal("§7A nave só pode ser montada na sua Terra."), true);
                 return ActionResult.FAIL;
             }
             if (!bomba) return ActionResult.PASS;
@@ -239,25 +239,9 @@ public final class Missao {
             antesLa.forEach(la::setBlockState);
         }
         antesAqui.forEach(server.getOverworld()::setBlockState);
-        for (ServerWorld m : new ServerWorld[]{server.getOverworld(), la})
-            if (m != null) m.getEntitiesByType(NaveVoadora.TIPO, e -> true).forEach(Entity::discard);
         antesLa.clear();
         antesAqui.clear();
         naveAqui = naveLa = minhaBomba = null;
         plantada = false;
-    }
-
-    static void construir(ServerWorld mundo, BlockPos c, Map<BlockPos, BlockState> antes) {
-        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y <= 3; y++) {
-            BlockPos pos = c.add(x, y, z);
-            boolean canto = Math.abs(x) == 2 && Math.abs(z) == 2;
-            BlockState novo = y == -1 ? Blocks.IRON_BLOCK.getDefaultState()
-                    : x == 0 && z == 0 && y == 0 ? Blocks.LODESTONE.getDefaultState()
-                    : y == 3 ? Blocks.LIGHT_BLUE_STAINED_GLASS.getDefaultState()
-                    : canto ? Blocks.SEA_LANTERN.getDefaultState()
-                    : Blocks.AIR.getDefaultState();
-            antes.put(pos, mundo.getBlockState(pos));
-            mundo.setBlockState(pos, novo);
-        }
     }
 }

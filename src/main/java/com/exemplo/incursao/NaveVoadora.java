@@ -57,12 +57,10 @@ public class NaveVoadora extends Entity {
         });
     }
 
-    /** Coloca uma nave ao lado do console, se não houver outra por perto. */
-    static void garantir(ServerWorld mundo, BlockPos console) {
-        if (!mundo.getEntitiesByType(TIPO, e -> e.squaredDistanceTo(Vec3d.ofCenter(console)) < 256).isEmpty()) return;
+    static void criar(ServerWorld mundo, BlockPos onde) {
         NaveVoadora nave = TIPO.create(mundo);
         if (nave == null) return;
-        nave.refreshPositionAndAngles(console.getX() + 0.5, console.getY() + 1, console.getZ() + 0.5, 0, 0);
+        nave.refreshPositionAndAngles(onde.getX() + 0.5, onde.getY() + 1, onde.getZ() + 0.5, 0, 0);
         mundo.spawnEntity(nave);
     }
 
@@ -308,7 +306,7 @@ public class NaveVoadora extends Entity {
         super.removePassenger(passageiro);
         if (getWorld().isClient || !(passageiro instanceof ServerPlayerEntity p)) return;
         if (noEspaco()) { // no vácuo ninguém sai da nave
-            if (p.isAlive() && !p.getCommandTags().contains(Viagem.NO_ESPACO))
+            if (p.isAlive())
                 ESPERA.putIfAbsent(p.getUuid(), new Espera(p.getServerWorld(), 2, this));
         } else p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 200));
     }
