@@ -75,7 +75,7 @@ public final class Incursao {
             return;
         }
         ServerWorld la = server.getWorld(Missao.OUTRA);
-        if (mundo.getPlayers().isEmpty() && (la == null || la.getPlayers().isEmpty())) return; // pausa
+        if (server.getPlayerManager().getPlayerList().isEmpty()) return; // pausa só sem ninguém no servidor
 
         tempo++;
         float progresso = Math.min(1f, (float) tempo / total);
@@ -94,19 +94,17 @@ public final class Incursao {
             return;
         }
         if (tempo >= total) {
-            // primeiro a cutscene (12 s), depois o desastre
+            // 22 s de colisão jogável: o mundo se desfaz em volta antes do fim
             if (tempo == total) {
                 Missao.prender(server);
                 barra.clearPlayers();
-                for (ServerPlayerEntity p : mundo.getPlayers()) {
+                for (ServerPlayerEntity p : mundo.getPlayers())
                     p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
                             net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
-                    PacketByteBuf buf = PacketByteBufs.create();
-                    buf.writeFloat(2f);
-                    ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
-                }
+                cutscene(server, 2f); // todos, inclusive quem está no espaço
+                avisar(server, "§4§lOs mundos colidem!");
             }
-            if (tempo == total + 240) cutscene(server, 6f);
+            impacto(mundo, tempo - total);
             if (tempo >= total + 440) colidir(server, mundo);
             return;
         }
@@ -143,6 +141,35 @@ public final class Incursao {
                 }
             }
             if (tempo % 900 == 0) invadir(mundo, p);
+        }
+    }
+
+    /** Tremores, explosões, raios e brasas em volta de cada jogador durante a colisão. */
+    private static void impacto(ServerWorld mundo, int t) {
+        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        Random random = mundo.random;
+        for (ServerPlayerEntity p : mundo.getPlayers()) {
+            if (t % 6 == 0) {
+                BlockPos pos = posicaoPerto(mundo, p.getBlockPos(), 10, 48);
+                mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 3f + t / 110f,
+                        destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+                mundo.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA,
+                        pos.getX(), pos.getY() + 1, pos.getZ(), 30, 2, 1, 2, 0);
+            }
+            if (t % 15 == 0) {
+                LightningEntity raio = EntityType.LIGHTNING_BOLT.create(mundo);
+                if (raio != null) {
+                    raio.refreshPositionAfterTeleport(Vec3d.ofBottomCenter(posicaoPerto(mundo, p.getBlockPos(), 12, 60)));
+                    raio.setCosmetic(true);
+                    mundo.spawnEntity(raio);
+                }
+            }
+            if (t % 10 == 0 && p.isOnGround()) {
+                p.addVelocity((random.nextFloat() - 0.5) * 0.5, 0.2, (random.nextFloat() - 0.5) * 0.5);
+                p.velocityModified = true;
+            }
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.FLAME,
+                    p.getX(), p.getY() + 14, p.getZ(), 12, 20, 6, 20, 0.3);
         }
     }
 

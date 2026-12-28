@@ -93,6 +93,13 @@ final class EspacoCliente {
         }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso)));
+        int choque = Colisao.choque, vitoria = Colisao.vitoria;
+        float tick = ctx.tickDelta();
+        // a inimiga avança até atravessar a sua; depois as duas se partem
+        Vec3d inimiga = Cosmos.outra(1).pos().lerp(Cosmos.CASA.pos(),
+                Math.min(1, Math.max(0, choque + tick) / Colisao.QUEBRA) * 0.34);
+        if (choque >= 0 || vitoria >= 0) todos.removeIf(c -> c.tipo() == 1 || choque >= Colisao.QUEBRA && c.tipo() == 0);
+        if (choque >= 0 && choque < Colisao.QUEBRA) todos.add(new Cosmos.Corpo("", inimiga, 300, 1));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -111,6 +118,36 @@ final class EspacoCliente {
             for (int i = 0; i < 4; i++)
                 cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
+        }
+        if (choque >= 0) {
+            Vec3d meio = Cosmos.CASA.pos().lerp(inimiga, 0.5);
+            Vec3d rel = meio.subtract(cam);
+            float k = (float) Math.min(1, 90 / rel.length());
+            Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
+            if (choque >= Colisao.QUEBRA) {
+                float t = choque - Colisao.QUEBRA + tick;
+                for (Vec3d pos : new Vec3d[]{inimiga, Cosmos.CASA.pos()}) {
+                    boolean minha = pos != inimiga;
+                    Vec3d r2 = pos.subtract(cam), lado = (minha ? inimiga : Cosmos.CASA.pos()).subtract(pos);
+                    Colisao.estilhacos(b, m, new Vector3f((float) r2.x, (float) r2.y, (float) r2.z).mul(k),
+                            300 * k, t, minha ? 0 : 1, new Vector3f((float) lado.x, (float) lado.y, (float) lado.z));
+                }
+                Colisao.explosao(b, m, o, 330 * k, t);
+            } else if (choque > 40) { // raios entre as Terras e o contato começando a queimar
+                Vec3d a = Cosmos.CASA.pos().lerp(inimiga, 0.2).subtract(cam), z = inimiga.lerp(Cosmos.CASA.pos(), 0.2).subtract(cam);
+                Colisao.raios(b, m, new Vector3f((float) a.x, (float) a.y, (float) a.z).mul(k),
+                        new Vector3f((float) z.x, (float) z.y, (float) z.z).mul(k), 330 * k, choque + tick,
+                        (choque - 40) / 60f);
+            }
+            if (choque > 70 && choque < Colisao.QUEBRA) {
+                Colisao.clarao(b, m, o, 110 * k * (choque - 70) / 70, (choque - 70) / 70f);
+            }
+        } else if (vitoria >= 0) {
+            Vec3d rel = Cosmos.outra(1).pos().subtract(cam);
+            float k = (float) Math.min(1, 90 / rel.length());
+            Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
+            Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0));
+            Colisao.explosao(b, m, o, 330 * k, vitoria + tick);
         }
         tess.draw();
         RenderSystem.disableBlend();
@@ -148,7 +185,8 @@ final class EspacoCliente {
     private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, int tipo, int semente) {
         int lados = tipo == 3 ? 4 : 40;
         Vector3f p = new Vector3f();
-        float dano = Math.max(0, IncursaoClient.progresso);
+        float dano = Math.max(0, IncursaoClient.progresso)
+                + 1.8f * Math.max(0, Math.min(1, Colisao.choque / (float) Colisao.QUEBRA)); // as fendas se abrem
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, sinal = face % 2 * 2 - 1;
             if (c.get(eixo) * sinal + r >= 0) continue;

@@ -153,13 +153,10 @@ public final class Missao {
     }
 
     private static void decolar(ServerPlayerEntity p, boolean voltando) {
-        viagens.put(p.getUuid(), 100);
+        viagens.put(p.getUuid(), 1); // viagem direta, sem cena
         // a outra Terra é destruída enquanto a nave voa
         if (!voltando && naveLa == null) preparar(p.server.getWorld(OUTRA));
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 4));
-        PacketByteBuf buf = PacketByteBufs.create();
-        buf.writeFloat(voltando ? 5f : 4f);
-        ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
     }
 
     static void tick(MinecraftServer server) {
