@@ -80,11 +80,30 @@ public final class Colisao {
                             giro + g, 0.55f - g * 0.11f});
                 }
         }
-        // núcleo derretido, encolhendo enquanto o planeta se abre
-        float nucleo = r * 0.55f * Math.max(0, 1 - t / 260f);
+        // núcleo derretido com halo incandescente, encolhendo enquanto o planeta se abre
+        float nucleo = r * 0.62f * Math.max(0, 1 - t / 280f);
         if (nucleo > 0) {
-            pedacos.add(new float[]{c.x, c.y, c.z, nucleo, 0xFF8A20, t * 0.04f, 1});
-            pedacos.add(new float[]{c.x, c.y, c.z, nucleo * 1.25f, 0xFF3A10, -t * 0.03f, 0.3f});
+            clarao(b, m, c, nucleo * 2.2f, Math.min(1f, (1 - t / 280f) * 1.1f) * opac);
+            pedacos.add(new float[]{c.x, c.y, c.z, nucleo * 0.85f, 0xFFB830, t * 0.045f, 0.95f});
+            pedacos.add(new float[]{c.x, c.y, c.z, nucleo * 1.12f, 0xFF4A10, -t * 0.03f, 0.35f});
+        }
+        // feixes luminosos rompendo a crosta nos primeiros momentos da explosão
+        if (t > 0 && t < 110) {
+            float f = 1f - t / 110f;
+            int raios = 8;
+            Vector3f eixo = new Vector3f(c).normalize();
+            Vector3f ref = Math.abs(eixo.y) < 0.9f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+            Vector3f u = new Vector3f(eixo).cross(ref).normalize();
+            Vector3f w = new Vector3f(eixo).cross(u).normalize();
+            for (int i = 0; i < raios; i++) {
+                double ang = i * Math.PI * 2.0 / raios + sorte(i + tipo * 17) * 0.4;
+                float comp = r * (1.2f + (t / 110f) * 3.4f) * (0.75f + 0.5f * sorte(i * 3));
+                Vector3f ponta = new Vector3f(c)
+                        .add(new Vector3f(u).mul((float) Math.cos(ang) * comp))
+                        .add(new Vector3f(w).mul((float) Math.sin(ang) * comp));
+                fita(b, m, c, ponta, r * 0.14f * f, 0xFF7A20, f * 0.45f * opac);
+                fita(b, m, c, ponta, r * 0.05f * f, 0xFFF4D0, f * 0.9f * opac);
+            }
         }
         float s = Math.min(t, 600) / 60f;
         for (int i = 0; i < 45; i++) { // fumaça escura que incha e some
@@ -104,7 +123,7 @@ public final class Colisao {
             Vector3f d = new Vector3f(sorte(id + 1) - 0.5f, sorte(id + 2) - 0.5f, sorte(id + 3) - 0.5f)
                     .normalize().mul(r * (0.6f + s * (0.3f + sorte(id + 4) * 0.9f))).add(c);
             float idade = s / vida;
-            pedacos.add(new float[]{d.x, d.y, d.z, r * 0.014f * (1 - idade * 0.6f),
+            pedacos.add(new float[]{d.x, d.y, d.z, r * 0.015f * (1 - idade * 0.6f),
                     idade < 0.25f ? 0xFFF0C0 : idade < 0.6f ? 0xFFB020 : 0xE03A10, s * 3 + i, 1 - idade});
         }
         // sem teste de profundidade: os mais distantes primeiro
@@ -115,44 +134,61 @@ public final class Colisao {
         for (int i = 0; i < 16; i++) {
             int id = i * 101 + tipo * 1009;
             float idade = t - 15 - sorte(id) * 230;
-            if (idade < 0 || idade > 28) continue;
+            if (idade < 0 || idade > 32) continue;
             Vector3f d = new Vector3f(sorte(id + 1) - 0.5f, sorte(id + 2) - 0.5f, sorte(id + 3) - 0.5f)
                     .normalize().mul(r * (0.8f + Math.min(t, 600) / 150f)).add(c);
-            clarao(b, m, d, r * (0.1f + idade / 100), (1 - idade / 28) * opac);
+            clarao(b, m, d, r * (0.14f + idade / 85), (1 - idade / 32) * opac);
         }
     }
 
-    /** Explosão no ponto de contato: clarão, clarões secundários e ondas de choque quadradas. */
+    /** Explosão cinematográfica no ponto de contato: núcleo solar, feixes radiais e ondas circulares suaves. */
     static void explosao(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t) {
         if (t < 0) return;
-        float bola = t / 100;
-        if (bola < 1) // bola de fogo em camadas, do amarelo ao vermelho
-            for (int i = 0; i < 5; i++)
-                bloco(b, m, c, r * (0.2f + (float) Math.sqrt(bola) * 1.1f) * (1 - i * 0.14f), i + t * 0.02f * (i % 2 * 2 - 1),
-                        i < 2 ? 0xD02808 : i < 4 ? 0xFF7A10 : 0xFFD040, 0.3f * (1 - bola));
-        clarao(b, m, c, r * (0.35f + Math.min(1, t / 25f) * 0.4f), 1 - t / 110);
-        for (int i = 0; i < 3; i++) {
-            float idade = t - i * 18;
-            if (idade < 0 || idade > 90) continue;
-            float f = idade / 90;
-            onda(b, m, c, r * (0.3f + 3.2f * (float) Math.sqrt(f)), i == 1 ? 0x80D0FF : 0xFFC060, 1 - f, i);
+        float bola = t / 120f;
+        if (bola < 1f) {
+            float cresc = (float) Math.sqrt(bola);
+            float desvanece = 1f - bola;
+            // Aura quente envolvente e bola de fogo esférica/radial em camadas
+            discoSuave(b, m, c, r * (0.4f + cresc * 2.2f), 0xFF4210, 0.24f * desvanece);
+            discoSuave(b, m, c, r * (0.3f + cresc * 1.45f), 0xFF9620, 0.42f * desvanece);
+            discoSuave(b, m, c, r * (0.2f + cresc * 0.85f), 0xFFF2C8, 0.72f * desvanece);
+            // Miolo sólido sutil com cubos de magma girando dentro da explosão
+            for (int i = 0; i < 3; i++)
+                bloco(b, m, c, r * (0.16f + cresc * 0.72f) * (1 - i * 0.22f),
+                        i + t * 0.025f * (i % 2 * 2 - 1),
+                        i == 0 ? 0xD83008 : i == 1 ? 0xFF8A18 : 0xFFE070, 0.26f * desvanece);
+        }
+        // Clarão estelar intenso no instante do impacto
+        clarao(b, m, c, r * (0.55f + Math.min(1, t / 30f) * 1.15f), 1f - t / 135f);
+
+        // 4 ondas de choque circulares suaves e inclinadas se expandindo em tempos escalonados
+        int[] cores = { 0xFFF0C0, 0x60D8FF, 0xFF9040, 0xFF4020 };
+        for (int i = 0; i < 4; i++) {
+            float idade = t - i * 14f;
+            if (idade < 0 || idade > 110f) continue;
+            float f = idade / 110f;
+            float raio = r * (0.35f + 4.0f * (float) Math.sqrt(f));
+            float larg = r * (0.28f - 0.12f * f);
+            float alfa = (1f - f) * (i == 0 ? 0.95f : i == 1 ? 0.75f : 0.6f);
+            onda(b, m, c, raio, larg, cores[i], alfa, i);
         }
     }
 
     /** Relâmpagos em degraus saltando de uma Terra para a outra antes do impacto. */
     static void raios(BufferBuilder b, Matrix4f m, Vector3f de, Vector3f ate, float espalha, float t, float forca) {
         int quadro = (int) (t / 3); // cada raio muda de forma algumas vezes por segundo
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             Vector3f antes = null;
-            for (int k = 0; k <= 8; k++) {
+            for (int k = 0; k <= 10; k++) {
                 int id = quadro * 977 + i * 83 + k * 7;
-                float meio = (float) Math.sin(Math.PI * k / 8);
-                Vector3f p = new Vector3f(ate).add(new Vector3f(de).mul(-1)).mul(k / 8f).add(de)
-                        .add(new Vector3f((sorte(id) - 0.5f) * 0.25f * meio, (i - 1.5f) * 0.3f + (sorte(id + 1) - 0.5f) * 0.35f * meio,
-                                (sorte(id + 2) - 0.5f) * 0.25f * meio).mul(espalha));
+                float meio = (float) Math.sin(Math.PI * k / 10);
+                Vector3f p = new Vector3f(ate).add(new Vector3f(de).mul(-1)).mul(k / 10f).add(de)
+                        .add(new Vector3f((sorte(id) - 0.5f) * 0.28f * meio, (i - 2f) * 0.26f + (sorte(id + 1) - 0.5f) * 0.38f * meio,
+                                (sorte(id + 2) - 0.5f) * 0.28f * meio).mul(espalha));
                 if (antes != null) {
-                    fita(b, m, antes, p, espalha * 0.03f, 0xFF3020, forca * 0.45f);
-                    fita(b, m, antes, p, espalha * 0.008f, 0xFFF0E0, forca);
+                    fita(b, m, antes, p, espalha * 0.048f, 0xFF3820, forca * 0.28f);
+                    fita(b, m, antes, p, espalha * 0.024f, 0xFF9040, forca * 0.55f);
+                    fita(b, m, antes, p, espalha * 0.008f, 0xFFF8EC, forca);
                 }
                 antes = p;
             }
@@ -170,34 +206,91 @@ public final class Colisao {
         }
     }
 
-    /** Anel quadrado que se abre; o plano encara a câmera, um pouco inclinado. */
-    private static void onda(BufferBuilder b, Matrix4f m, Vector3f c, float r, int cor, float alfa, int i) {
+    /** Onda de choque circular suave (48 segmentos) com bordas esfumaçadas em espaço 3D. */
+    private static void onda(BufferBuilder b, Matrix4f m, Vector3f c, float r, float larg, int cor, float alfa, int i) {
+        if (alfa <= 0.01f || r <= 0.05f) return;
         Vector3f eixo = new Vector3f(c).normalize();
         Vector3f ref = Math.abs(eixo.y) < 0.9f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
         Vector3f u = new Vector3f(eixo).cross(ref).normalize();
-        Vector3f w = new Vector3f(eixo).cross(u);
-        // inclina o anel para parecer um disco no espaço
-        w.add(new Vector3f(eixo).mul(i == 1 ? -2.4f : 2.4f)).normalize(); // quase deitado
-        for (int lado = 0; lado < 4; lado++) {
-            int ax = lado == 0 || lado == 3 ? -1 : 1, ay = lado < 2 ? -1 : 1;
-            int bx = lado < 2 ? 1 : -1, by = lado == 1 || lado == 2 ? 1 : -1;
-            float[][] v = {{ax, ay, 0.86f, 0}, {ax, ay, 1, alfa}, {bx, by, 1, alfa}, {bx, by, 0.86f, 0}};
-            for (float[] p : v) {
-                float x = p[0] * r * p[2], y = p[1] * r * p[2];
-                b.vertex(m, c.x + u.x * x + w.x * y, c.y + u.y * x + w.y * y, c.z + u.z * x + w.z * y)
-                        .color(cor >> 16 & 255, cor >> 8 & 255, cor & 255, (int) (p[3] * 255)).next();
-            }
+        Vector3f w = new Vector3f(eixo).cross(u).normalize();
+        // Inclina cada anel em um plano diferente para criar um impacto espacial 3D
+        float incl = i == 0 ? 1.8f : i == 1 ? -1.9f : i == 2 ? 0.55f : -0.8f;
+        w.add(new Vector3f(eixo).mul(incl)).normalize();
+
+        int seg = 48;
+        int cr = cor >> 16 & 255, cg = cor >> 8 & 255, cb = cor & 255;
+        int ca = (int) (Math.min(1f, alfa) * 255);
+        float r0 = Math.max(0.01f, r - larg * 0.55f);
+        float r2 = r + larg * 0.55f;
+        for (int s = 0; s < seg; s++) {
+            double a0 = s * Math.PI * 2.0 / seg;
+            double a1 = (s + 1) * Math.PI * 2.0 / seg;
+            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
+            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
+            // interno -> pico brilhante
+            anelPt(b, m, c, u, w, c0, s0, r0, cr, cg, cb, 0);
+            anelPt(b, m, c, u, w, c0, s0, r,  cr, cg, cb, ca);
+            anelPt(b, m, c, u, w, c1, s1, r,  cr, cg, cb, ca);
+            anelPt(b, m, c, u, w, c1, s1, r0, cr, cg, cb, 0);
+            // pico brilhante -> externo
+            anelPt(b, m, c, u, w, c0, s0, r,  cr, cg, cb, ca);
+            anelPt(b, m, c, u, w, c0, s0, r2, cr, cg, cb, 0);
+            anelPt(b, m, c, u, w, c1, s1, r2, cr, cg, cb, 0);
+            anelPt(b, m, c, u, w, c1, s1, r,  cr, cg, cb, ca);
         }
     }
 
-    /** Clarão quadrado. */
+    private static void anelPt(BufferBuilder b, Matrix4f m, Vector3f c, Vector3f u, Vector3f w,
+                               float cs, float sn, float r, int cr, int cg, int cb, int ca) {
+        b.vertex(m,
+                c.x + (u.x * cs + w.x * sn) * r,
+                c.y + (u.y * cs + w.y * sn) * r,
+                c.z + (u.z * cs + w.z * sn) * r)
+                .color(cr, cg, cb, ca).next();
+    }
+
+    /** Disco radial suave encarando a câmera (para clarões, halos e núcleo de explosão). */
+    private static void discoSuave(BufferBuilder b, Matrix4f m, Vector3f c, float r, int cor, float alfa) {
+        if (alfa <= 0.01f || r <= 0.05f || c.lengthSquared() < 1e-4f) return;
+        Vector3f eixo = new Vector3f(c).normalize();
+        Vector3f ref = Math.abs(eixo.y) < 0.9f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+        Vector3f u = new Vector3f(eixo).cross(ref).normalize();
+        Vector3f w = new Vector3f(eixo).cross(u).normalize();
+        int seg = 24;
+        int cr = cor >> 16 & 255, cg = cor >> 8 & 255, cb = cor & 255;
+        int ca = (int) (Math.min(1f, alfa) * 255);
+        for (int i = 0; i < seg; i++) {
+            double a0 = i * Math.PI * 2.0 / seg;
+            double a1 = (i + 1) * Math.PI * 2.0 / seg;
+            b.vertex(m, c.x, c.y, c.z).color(cr, cg, cb, ca).next();
+            anelPt(b, m, c, u, w, (float) Math.cos(a0), (float) Math.sin(a0), r, cr, cg, cb, 0);
+            anelPt(b, m, c, u, w, (float) Math.cos(a1), (float) Math.sin(a1), r, cr, cg, cb, 0);
+            b.vertex(m, c.x, c.y, c.z).color(cr, cg, cb, ca).next();
+        }
+    }
+
+    /** Clarão radial estelar suave (sem parecer uma caixa). */
     static void clarao(BufferBuilder b, Matrix4f m, Vector3f c, float r, float forca) {
-        if (forca <= 0) return;
-        Vector3f[] cantos = Aura.cantos(c, r, 0.6f, 0.6f, 0);
-        Aura.fora(b, m, c, cantos, 0xFF9A30, forca);
-        // camadas transparentes: o miolo fica branco sem parecer uma caixa
-        for (int i = 1; i <= 5; i++)
-            bloco(b, m, c, r * i * 0.13f, 0.6f + i * 0.5f, 0xFFF0C0, Math.min(1, forca) * 0.3f);
+        if (forca <= 0 || c.lengthSquared() < 1e-4f) return;
+        float f = Math.min(1f, forca);
+        discoSuave(b, m, c, r * 1.45f, 0xFF6A20, 0.28f * f);
+        discoSuave(b, m, c, r * 0.9f, 0xFFC050, 0.52f * f);
+        discoSuave(b, m, c, r * 0.48f, 0xFFF8E0, 0.92f * f);
+
+        // Raios em cruz tipo lens-flare suave
+        Vector3f eixo = new Vector3f(c).normalize();
+        Vector3f ref = Math.abs(eixo.y) < 0.9f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+        Vector3f u = new Vector3f(eixo).cross(ref).normalize();
+        Vector3f w = new Vector3f(eixo).cross(u).normalize();
+        for (int i = 0; i < 4; i++) {
+            double ang = i * Math.PI / 4.0;
+            Vector3f dir = new Vector3f(u).mul((float) Math.cos(ang)).add(new Vector3f(w).mul((float) Math.sin(ang)));
+            float comp = r * (i % 2 == 0 ? 1.85f : 1.15f);
+            float larg = r * (i % 2 == 0 ? 0.12f : 0.08f);
+            Vector3f p1 = new Vector3f(c).add(new Vector3f(dir).mul(comp));
+            Vector3f p2 = new Vector3f(c).sub(new Vector3f(dir).mul(comp));
+            fita(b, m, p2, p1, larg, i % 2 == 0 ? 0xFFF4D0 : 0xFFB060, 0.55f * f);
+        }
     }
 
     /** Meteoro em cubo com cauda, caindo de "de" na direção "dir". */

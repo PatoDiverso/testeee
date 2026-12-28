@@ -113,64 +113,23 @@ public final class Aneis {
     private static void efeitos(ServerPlayerEntity p, int t) {
         ServerWorld mundo = p.getServerWorld();
         double frente = Math.toRadians(p.bodyYaw);
-        double giro = t * (0.3 + t / 400.0);
+        double giro = t * (0.25 + t / 450.0);
 
-        // Energia dourada concentrada nas duas mãos; os dez anéis ficam visíveis no céu.
-        for (int lado = -1; lado <= 1; lado += 2) {
-            double bx = p.getX() + Math.cos(frente) * 0.45 * lado;
-            double bz = p.getZ() + Math.sin(frente) * 0.45 * lado;
-            for (int i = 0; i < 8; i++) {
-                double a = giro + i * Math.PI / 4;
-                double y = p.getY() + 0.82 + Math.sin(a * 2) * 0.10;
-                mundo.spawnParticles(OURO, bx + Math.cos(a) * 0.20, y, bz + Math.sin(a) * 0.20,
-                        1, 0, 0, 0, 0);
+        // Partículas discretas nas mãos (o efeito principal agora é o VFX 3D cósmico do cliente).
+        if (t % 3 == 0) {
+            for (int lado = -1; lado <= 1; lado += 2) {
+                double bx = p.getX() + Math.cos(frente) * 0.45 * lado;
+                double bz = p.getZ() + Math.sin(frente) * 0.45 * lado;
+                double a = giro + lado * 1.2;
+                mundo.spawnParticles(OURO, bx + Math.cos(a) * 0.18, p.getY() + 0.9 + Math.sin(a) * 0.08,
+                        bz + Math.sin(a) * 0.18, 1, 0, 0, 0, 0);
             }
         }
 
-        // EXATAMENTE DEZ anéis cósmicos cruzados no céu, não apenas três.
-        // Cada aro tem seu próprio plano, inclinação, rotação e cor para continuar distinguível.
-        if (t % 2 == 0) {
-            double altura = p.getY() + 34 + Math.sin(t * 0.035) * 2.5;
-            double raioBase = 9.0 + Math.min(8.0, t * 0.035);
-            DustParticleEffect rosa = new DustParticleEffect(new Vector3f(1.0f, 0.34f, 0.58f), 1.8f);
-            for (int aro = 0; aro < 10; aro++) {
-                double phi = aro * Math.PI * 2.0 / 10.0 + giro * 0.12;
-                double inclinacao = 0.28 + (aro % 5) * 0.19;
-                double raio = raioBase * (0.78 + (aro % 3) * 0.10);
-                double nx = Math.sin(inclinacao) * Math.cos(phi);
-                double ny = Math.cos(inclinacao);
-                double nz = Math.sin(inclinacao) * Math.sin(phi);
-                // Vetores perpendiculares que definem o plano de cada círculo.
-                double ux = -Math.sin(phi), uy = 0, uz = Math.cos(phi);
-                double vx = ny * uz - nz * uy;
-                double vy = nz * ux - nx * uz;
-                double vz = nx * uy - ny * ux;
-                double fase = t * (0.012 + aro * 0.0007);
-                ParticleEffect cor = aro % 3 == 0 ? rosa : (aro % 2 == 0 ? OURO : CIANO);
-                for (int i = 0; i < 40; i++) {
-                    double a = i * Math.PI * 2.0 / 40.0 + fase;
-                    double ca = Math.cos(a), sa = Math.sin(a);
-                    double x = raio * (ux * ca + vx * sa);
-                    double y = altura + raio * (uy * ca + vy * sa);
-                    double z = raio * (uz * ca + vz * sa);
-                    mundo.spawnParticles(cor, p.getX() + x, y, p.getZ() + z, 1, 0, 0, 0, 0);
-                }
-            }
-            // Núcleo branco-azulado no ponto em que os dez anéis se cruzam.
-            mundo.spawnParticles(ParticleTypes.END_ROD, p.getX(), altura, p.getZ(), 8, 0.35, 0.25, 0.35, 0.015);
-        }
-
-        // Coluna de energia em dupla hélice, ligando o jogador aos aros no céu.
-        if (t % 2 == 0) {
-            for (int h = 3; h < 35; h += 2) {
-                double a = h * 0.48 - giro;
-                double r = 0.35 + h * 0.025;
-                for (int lado = -1; lado <= 1; lado += 2) {
-                    mundo.spawnParticles(lado < 0 ? CIANO : OURO,
-                            p.getX() + Math.cos(a) * r * lado, p.getY() + h,
-                            p.getZ() + Math.sin(a) * r * lado, 1, 0, 0, 0, 0);
-                }
-            }
+        // Destaque sutil no ponto em que os anéis convergem no céu.
+        if (t % 6 == 0) {
+            double altura = p.getY() + 34 + Math.sin(t * 0.035) * 2.0;
+            mundo.spawnParticles(ParticleTypes.END_ROD, p.getX(), altura, p.getZ(), 2, 0.4, 0.3, 0.4, 0.01);
         }
 
         if (t % 20 == 0) {

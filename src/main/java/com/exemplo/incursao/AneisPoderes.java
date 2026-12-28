@@ -170,8 +170,7 @@ public final class AneisPoderes {
                 double curva = voltando[i] || t > 10 ? 0 : (i - 2) * 0.35 * (1 - t / 10.0);
                 pos[i] = pos[i].add(d.normalize().multiply(1.4)).add(-olhar.z * curva, 0, olhar.x * curva);
                 modelo3D(p, pos[i], i);
-                anel(p, pos[i], 0.35, Aneis.OURO);
-                ponto(p, pos[i], Aneis.CIANO, 3, 0.1);
+                if (t % 2 == 0) ponto(p, pos[i], i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 1, 0.08);
             }
             return acabou || t > 100;
         };
@@ -186,7 +185,7 @@ public final class AneisPoderes {
                     double a = t * 0.18 + i * Math.PI * 2 / 5;
                     modelo3D(p, mao.add(Math.cos(a) * 0.48, Math.sin(a) * 0.22, Math.sin(a) * 0.48), i);
                 }
-                anel(p, mao, 1.2 - t * 0.08, Aneis.OURO);
+                if (t % 3 == 0) anel(p, mao, 1.0 - t * 0.06, Aneis.OURO);
                 return false;
             }
             Vec3d alvo = p.getEyePos().add(p.getRotationVector().multiply(3));
@@ -194,7 +193,7 @@ public final class AneisPoderes {
             p.velocityModified = true;
             for (LivingEntity e : inimigos(p, 8))
                 if (e.getBoundingBox().getCenter().distanceTo(alvo) < 3.5) ferir(p, e, 14f * forca, 1.8);
-            for (double r = 1; r <= 3; r++) anel(p, alvo, r, r % 2 == 0 ? Aneis.OURO : Aneis.CIANO);
+            anel(p, alvo, 2.5, Aneis.OURO);
             ponto(p, alvo, ParticleTypes.FLASH, 1, 0);
             som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 1.2f);
             return true;
@@ -205,15 +204,13 @@ public final class AneisPoderes {
     private static IntPredicate escudo(ServerPlayerEntity p, float forca) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 2, false, false));
         return t -> {
-            for (int i = 0; i < 3; i++) {
-                double y = 0.3 + ((t * 0.08 + i * 0.66) % 2);
-                Vec3d centro = p.getPos().add(0, y, 0);
-                modelo3D(p, centro.add(1.0, 0, 0), i);
-                anel(p, centro, 1.3, i == 1 ? Aneis.CIANO : Aneis.OURO);
+            if (t % 8 == 0) {
+                double y = 0.5 + ((t * 0.07) % 1.4);
+                anel(p, p.getPos().add(0, y, 0), 1.35, t % 16 == 0 ? Aneis.CIANO : Aneis.OURO);
             }
             if (p.hurtTime == 9) {
                 for (LivingEntity e : inimigos(p, 5)) ferir(p, e, 3f * forca, 1.2);
-                anel(p, p.getPos().add(0, 1, 0), 3, ParticleTypes.END_ROD);
+                anel(p, p.getPos().add(0, 1, 0), 2.8, ParticleTypes.END_ROD);
                 som(p, SoundEvents.ITEM_SHIELD_BLOCK, 0.8f);
             }
             return t >= 160;
@@ -224,12 +221,12 @@ public final class AneisPoderes {
     private static IntPredicate danca(ServerPlayerEntity p, float forca) {
         return t -> {
             Vec3d c = p.getPos().add(0, 1, 0);
-            for (int i = 0; i < 10; i++) {
-                double a = t * 0.5 + i * Math.PI / 5, r = 2.5 + Math.sin(t * 0.3 + i);
-                Vec3d q = c.add(Math.cos(a) * r, Math.sin(a * 2) * 0.5, Math.sin(a) * r);
-                modelo3D(p, q, i);
-                ponto(p, q, i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 3, 0.1);
-                if (i % 2 == 0) anel(p, q, 0.32, Aneis.OURO);
+            if (t % 3 == 0) {
+                for (int i = 0; i < 6; i++) {
+                    double a = t * 0.5 + i * Math.PI / 3, r = 2.4 + Math.sin(t * 0.3 + i) * 0.5;
+                    Vec3d q = c.add(Math.cos(a) * r, Math.sin(a * 2) * 0.4, Math.sin(a) * r);
+                    ponto(p, q, i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 1, 0.05);
+                }
             }
             if (t % 10 == 0) {
                 for (LivingEntity e : inimigos(p, 4)) ferir(p, e, 4f * forca, 0.3);
@@ -246,11 +243,7 @@ public final class AneisPoderes {
         return t -> {
             Vec3d base = p.getPos();
             if (t < 20) {
-                for (int i = 0; i < 5; i++) {
-                    Vec3d q = base.add(0, i * 0.5 * t / 20.0, 0);
-                    modelo3D(p, q, i);
-                    anel(p, q, 1.8 - t * 0.05, Aneis.OURO);
-                }
+                if (t % 4 == 0) anel(p, base.add(0, 0.3 + t * 0.06, 0), 1.6 - t * 0.04, Aneis.OURO);
                 return false;
             }
             int h = t - 20;
@@ -262,10 +255,7 @@ public final class AneisPoderes {
                 }
                 som(p, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 1.4f);
             }
-            modelo3D(p, base.add(0, h, 0), 0);
-            modelo3D(p, base.add(0, h + 0.5, 0), 1);
-            anel(p, base.add(0, h, 0), 2, Aneis.CIANO);
-            anel(p, base.add(0, h + 0.5, 0), 1, Aneis.OURO);
+            if (h % 3 == 0) anel(p, base.add(0, h, 0), 1.8, h % 6 == 0 ? Aneis.CIANO : Aneis.OURO);
             if (h < 14) return false;
             explodir(p, base.add(0, 14, 0), 5, 0f, 0);
             return true;
@@ -278,24 +268,23 @@ public final class AneisPoderes {
         return t -> {
             Vec3d c = p.getPos().add(0, 1, 0);
             if (t < 60) { // carga: anéis se afastam e o céu brilha
-                for (int i = 0; i < 10; i++) {
-                    double a = t * (0.1 + t / 300.0) + i * Math.PI / 5, r = 0.5 + t / 15.0;
-                    Vec3d q = c.add(Math.cos(a) * r, 0, Math.sin(a) * r);
-                    modelo3D(p, q, i);
-                    anel(p, q, 0.4, Aneis.OURO);
+                if (t % 4 == 0) {
+                    for (int i = 0; i < 6; i++) {
+                        double a = t * (0.1 + t / 300.0) + i * Math.PI / 3, r = 0.8 + t / 15.0;
+                        ponto(p, c.add(Math.cos(a) * r, 0, Math.sin(a) * r), Aneis.OURO, 1, 0.08);
+                    }
+                    ponto(p, c.add(0, 2, 0), Aneis.CIANO, 4, 1.8);
                 }
-                ponto(p, c.add(0, 2, 0), Aneis.CIANO, 30, 4);
                 if (t % 10 == 0) som(p, SoundEvents.BLOCK_BEACON_AMBIENT, 0.6f + t / 40f);
                 return false;
             }
             if (t < 100) { // o Grande Dragão sobe em espiral
-                for (int k = 0; k < 10; k++) {
-                    double s = (t - 60) - k * 0.6, a = s * 0.45, r = 3 + s * 0.12;
-                    Vec3d segmento = c.add(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
-                    ponto(p, segmento, k < 2 ? Aneis.OURO : Aneis.CIANO,
-                            k < 2 ? 20 : 6, k < 2 ? 0.5 : 0.2);
-                    if (k < 5) modelo3D(p, segmento, k);
-                    if (k < 2) anel(p, segmento, 0.42, Aneis.OURO);
+                if (t % 2 == 0) {
+                    for (int k = 0; k < 5; k++) {
+                        double s = (t - 60) - k * 1.2, a = s * 0.45, r = 3 + s * 0.12;
+                        Vec3d segmento = c.add(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
+                        ponto(p, segmento, k < 2 ? Aneis.OURO : Aneis.CIANO, k < 2 ? 2 : 1, 0.18);
+                    }
                 }
                 if (t == 60) som(p, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 0.8f);
                 return false;
@@ -304,12 +293,12 @@ public final class AneisPoderes {
                 explodir(p, c, 16, 30f * forca, 2.5);
                 som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.8f);
             }
-            if (t <= 112) anel(p, c, (t - 99) * 1.3, ParticleTypes.END_ROD);
-            else for (int i = 0; i < 10; i++) { // retorno lento
-                double a = i * Math.PI / 5 + t * 0.2, r = Math.max(0.4, 6 - (t - 112) * 0.2);
-                Vec3d q = c.add(Math.cos(a) * r, 0, Math.sin(a) * r);
-                modelo3D(p, q, i);
-                ponto(p, q, Aneis.OURO, 2, 0.05);
+            if (t <= 112 && t % 3 == 0) anel(p, c, (t - 99) * 1.2, ParticleTypes.END_ROD);
+            else if (t > 112 && t % 4 == 0) { // retorno lento
+                for (int i = 0; i < 6; i++) {
+                    double a = i * Math.PI / 3 + t * 0.2, r = Math.max(0.5, 6 - (t - 112) * 0.2);
+                    ponto(p, c.add(Math.cos(a) * r, 0, Math.sin(a) * r), Aneis.OURO, 1, 0.05);
+                }
             }
             return t >= 140;
         };
@@ -317,8 +306,7 @@ public final class AneisPoderes {
 
     private static void explodir(ServerPlayerEntity p, Vec3d c, double raio, float dano, double forca) {
         if (dano > 0) for (LivingEntity e : inimigos(p, raio)) ferir(p, e, dano, forca);
-        for (double r = 1.5; r <= Math.min(raio, 8); r += 1.5) anel(p, c, r, r % 3 == 0 ? Aneis.OURO : Aneis.CIANO);
-        ponto(p, c, ParticleTypes.EXPLOSION_EMITTER, 1, 0);
+        anel(p, c, Math.min(raio, 5), Aneis.OURO);
         ponto(p, c, ParticleTypes.FLASH, 1, 0);
         som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.7f);
     }
@@ -363,38 +351,16 @@ public final class AneisPoderes {
     }
 
     /**
-     * Desenha a silhueta quadrada do Dez Anéis com partículas nos quatro lados.
-     * O formato substitui os antigos círculos durante todos os ataques, mantendo
-     * o efeito no servidor e sem depender de renderização exclusiva do cliente.
+     * Partículas discretas de destaque acompanhando os VFX 3D suaves do cliente.
+     * Mantém o efeito visível sem poluir a tela com paredes de partículas.
      */
     private static void anel(ServerPlayerEntity p, Vec3d c, double raio, ParticleEffect tipo) {
-        double r = Math.max(0.12, raio);
-        int segmentos = Math.max(8, Math.min(32, (int) Math.ceil(r * 8)));
-        for (int lado = 0; lado < 4; lado++) {
-            for (int i = 0; i <= segmentos; i++) {
-                double f = (double) i / segmentos;
-                double x;
-                double z;
-                switch (lado) {
-                    case 0 -> { x = -r + 2 * r * f; z = -r; }
-                    case 1 -> { x = r; z = -r + 2 * r * f; }
-                    case 2 -> { x = r - 2 * r * f; z = r; }
-                    default -> { x = -r; z = r - 2 * r * f; }
-                }
-                Vec3d ponto = c.add(x, 0, z);
-                ponto(p, ponto, tipo, 1, 0);
-                // brilho branco-amarelado sobre cada vértice deixa o contorno legível à distância
-                if (tipo == Aneis.OURO) ponto(p, ponto, ParticleTypes.END_ROD, 1, 0);
-            }
-        }
-        // Um segundo contorno discreto dá profundidade ao símbolo quadrado.
-        if (r >= 1.0) {
-            double interno = r * 0.78;
-            for (int canto = 0; canto < 4; canto++) {
-                double x = (canto == 0 || canto == 3) ? -interno : interno;
-                double z = (canto < 2) ? -interno : interno;
-                ponto(p, c.add(x, 0.035, z), tipo, 2, 0.015);
-            }
+        double r = Math.max(0.15, raio);
+        int pontos = Math.max(8, Math.min(16, (int) Math.ceil(r * 4)));
+        for (int i = 0; i < pontos; i++) {
+            double a = i * Math.PI * 2.0 / pontos;
+            Vec3d ponto = c.add(Math.cos(a) * r, 0, Math.sin(a) * r);
+            ponto(p, ponto, tipo, 1, 0.02);
         }
     }
 

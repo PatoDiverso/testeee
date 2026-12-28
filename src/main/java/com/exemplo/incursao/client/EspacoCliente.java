@@ -65,25 +65,24 @@ final class EspacoCliente {
         RenderSystem.defaultBlendFunc();
         Tessellator tess = Tessellator.getInstance();
         BufferBuilder b = tess.getBuffer();
-        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        float tempo = (ctx.world().getTime() % 240000) + ctx.tickDelta();
 
-        // fundo preto por cima do céu do End
-        for (int f = 0; f < 6; f++)
-            for (int k = 0; k < 4; k++) {
-                float[] p = new float[3];
-                p[f / 2] = f % 2 == 0 ? -60 : 60;
-                p[(f / 2 + 1) % 3] = k == 1 || k == 2 ? 60 : -60;
-                p[(f / 2 + 2) % 3] = k / 2 == 1 ? 60 : -60;
-                v(b, m, p[0], p[1], p[2], 0x010105, 1);
-            }
-        Random r = new Random(7);
-        for (int i = 0; i < 1200; i++) {
-            Vector3f d = new Vector3f((float) r.nextGaussian(), (float) r.nextGaussian(), (float) r.nextGaussian()).normalize();
-            disco(b, m, d, 0.0008f + r.nextFloat() * 0.0018f, i % 9 == 0 ? 0xFFD8A0 : 0xD8E0FF);
-        }
-        disco(b, m, SOL, 0.11f, 0x3A2408);
-        disco(b, m, SOL, 0.075f, 0x8A5A1A);
-        disco(b, m, SOL, 0.045f, 0xFFF4D0);
+        // 1) Domo cósmico profundo com Via Láctea e nebulosas sutis
+        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        ceuCosmico(b, m, tempo * 0.0005f);
+        tess.draw();
+
+        // 2) Estrelas, poeira galáctica e coroa solar aditiva
+        RenderSystem.blendFunc(com.mojang.blaze3d.platform.GlStateManager.SrcFactor.SRC_ALPHA,
+                com.mojang.blaze3d.platform.GlStateManager.DstFactor.ONE);
+        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        estrelas(b, m, tempo);
+        solBrilhante(b, m, tempo);
+        tess.draw();
+
+        // 3) Planetas, luas, asteroides e eventos (blend padrão)
+        RenderSystem.defaultBlendFunc();
+        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
 
         if (cam.x >= 150000) { // no chão da Lua o mapa do espaço não vale
             ceuDaLua(b, m, ctx.tickDelta());
@@ -252,6 +251,128 @@ final class EspacoCliente {
             double g = i * Math.PI / 30 + q.nextFloat() * 0.1;
             Colisao.bloco(b, m, new Vector3f(c).add((float) Math.cos(g) * r * 2, (q.nextFloat() - 0.5f) * r * 0.3f,
                     (float) Math.sin(g) * r * 2), r * (0.03f + q.nextFloat() * 0.07f), i, 0x8E8E94, 1);
+        }
+    }
+
+    /** Domo esférico com fundo abissal, faixa inclinada da Via Láctea e nebulosas sutis. */
+    private static void ceuCosmico(BufferBuilder b, Matrix4f m, float t) {
+        int fatias = 48, faixas = 24;
+        for (int i = 0; i < fatias; i++) {
+            for (int j = 0; j < faixas; j++) {
+                verticeCeu(b, m, i, j, fatias, faixas, t);
+                verticeCeu(b, m, i + 1, j, fatias, faixas, t);
+                verticeCeu(b, m, i + 1, j + 1, fatias, faixas, t);
+                verticeCeu(b, m, i, j + 1, fatias, faixas, t);
+            }
+        }
+    }
+
+    private static void verticeCeu(BufferBuilder b, Matrix4f m, int i, int j, int fatias, int faixas, float t) {
+        double a = Math.PI * 2.0 * (i % fatias) / fatias;
+        double e = Math.PI * j / faixas - Math.PI / 2.0;
+        float x = (float) (Math.cos(e) * Math.cos(a));
+        float y = (float) Math.sin(e);
+        float z = (float) (Math.cos(e) * Math.sin(a));
+
+        // Faixa inclinada da Via Láctea atravessando o céu
+        float plano = y * 0.82f - x * 0.42f + z * 0.38f;
+        float via = (float) Math.exp(-plano * plano * 14.0);
+        float nuvem = (float) Math.max(0.0, 0.5 + 0.5 * Math.sin(x * 3.8f + Math.sin(z * 2.7f + t) * 1.4f)
+                * Math.cos(y * 4.4f - z * 2.1f));
+        float poeira = (float) Math.max(0.0, Math.sin(z * 6.5f + x * 4.2f) * Math.cos(y * 5.2f));
+        float nebAzul = via * nuvem;
+        float nebRoxa = via * (float) Math.pow(nuvem, 1.8) * (0.6f + 0.4f * poeira);
+        float nebQuente = (float) Math.exp(-Math.pow(plano - 0.05f, 2) * 32.0) * poeira * 0.5f;
+
+        float cr = 0.008f + 0.045f * nebRoxa + 0.055f * nebQuente + 0.015f * via;
+        float cg = 0.010f + 0.032f * nebAzul + 0.018f * nebRoxa + 0.032f * nebQuente + 0.022f * via;
+        float cb = 0.028f + 0.095f * nebAzul + 0.085f * nebRoxa + 0.042f * via;
+        b.vertex(m, x * 98f, y * 98f, z * 98f)
+                .color(Math.min(1f, cr), Math.min(1f, cg), Math.min(1f, cb), 1f).next();
+    }
+
+    /** Campo de estrelas colorido, banda galáctica densa e estrelas principais cintilantes. */
+    private static void estrelas(BufferBuilder b, Matrix4f m, float tempo) {
+        Random r = new Random(7);
+        int[] paleta = { 0xDCE8FF, 0xFFFFFF, 0xC6DCFF, 0xFFE6C2, 0xFFD0A0, 0xE6D8FF };
+
+        // Estrelas de fundo distribuídas por toda a esfera
+        for (int i = 0; i < 1600; i++) {
+            Vector3f d = new Vector3f((float) r.nextGaussian(), (float) r.nextGaussian(), (float) r.nextGaussian()).normalize();
+            float brilho = 0.35f + r.nextFloat() * 0.65f;
+            float tam = 0.0007f + r.nextFloat() * 0.0017f;
+            int cor = paleta[r.nextInt(paleta.length)];
+            if (i % 7 == 0) brilho *= 0.72f + 0.28f * (float) Math.sin(tempo * 0.08f + i * 1.7f);
+            discoAlfa(b, m, d, tam, cor, brilho);
+        }
+
+        // Poeira estelar mais densa concentrada na faixa da Via Láctea
+        for (int i = 0; i < 650; i++) {
+            Vector3f d = new Vector3f((float) r.nextGaussian(), (float) r.nextGaussian() * 0.16f, (float) r.nextGaussian()).normalize();
+            // Inclina para acompanhar o plano da Via Láctea
+            d.rotateX(0.55f).rotateZ(0.45f).normalize();
+            float tam = 0.0005f + r.nextFloat() * 0.0012f;
+            int cor = i % 3 == 0 ? 0xD8E6FF : (i % 5 == 0 ? 0xFFE2BE : 0xB8C8FF);
+            discoAlfa(b, m, d, tam, cor, 0.25f + r.nextFloat() * 0.45f);
+        }
+
+        // Estrelas brilhantes com leve cruz de difração
+        for (int i = 0; i < 40; i++) {
+            Vector3f d = new Vector3f((float) r.nextGaussian(), (float) r.nextGaussian(), (float) r.nextGaussian()).normalize();
+            float cintila = 0.75f + 0.25f * (float) Math.sin(tempo * 0.06f + i * 2.9f);
+            int cor = i % 4 == 0 ? 0xFFD9A6 : (i % 3 == 0 ? 0xA8D4FF : 0xFFFFFF);
+            discoAlfa(b, m, d, 0.011f, cor, 0.18f * cintila);
+            discoAlfa(b, m, d, 0.0032f, 0xFFFFFF, 0.92f * cintila);
+            raioEstrela(b, m, d, 0.016f, 0.0009f, cor, 0.42f * cintila);
+        }
+    }
+
+    /** Sol distante com coroa atmosférica aditiva suave e raios discretos. */
+    private static void solBrilhante(BufferBuilder b, Matrix4f m, float tempo) {
+        float pulso = 1f + 0.03f * (float) Math.sin(tempo * 0.05f);
+        discoAlfa(b, m, SOL, 0.28f * pulso, 0xFF7B28, 0.10f);
+        discoAlfa(b, m, SOL, 0.18f * pulso, 0xFFB04A, 0.22f);
+        discoAlfa(b, m, SOL, 0.105f * pulso, 0xFFE08C, 0.48f);
+        raioEstrela(b, m, SOL, 0.34f * pulso, 0.006f, 0xFFD27D, 0.26f);
+        discoAlfa(b, m, SOL, 0.052f, 0xFFFBE8, 0.98f);
+    }
+
+    private static void raioEstrela(BufferBuilder b, Matrix4f m, Vector3f d, float comp, float larg, int cor, float alfa) {
+        Vector3f u = new Vector3f(0, 1, 0).orthogonalize(d, new Vector3f());
+        if (u.lengthSquared() < 1e-5f) u.set(1, 0, 0);
+        else u.normalize();
+        Vector3f w = new Vector3f(d).cross(u).normalize();
+        Vector3f o = new Vector3f(d).mul(50f);
+        int cr = cor >> 16 & 255, cg = cor >> 8 & 255, cb = cor & 255;
+        int ca = (int) (Math.min(1f, alfa) * 255);
+        float c = comp * 50f, l = larg * 50f;
+        for (int eixo = 0; eixo < 2; eixo++) {
+            Vector3f dir = eixo == 0 ? u : w;
+            Vector3f perp = eixo == 0 ? w : u;
+            b.vertex(m, o.x - dir.x * c, o.y - dir.y * c, o.z - dir.z * c).color(cr, cg, cb, 0).next();
+            b.vertex(m, o.x + perp.x * l, o.y + perp.y * l, o.z + perp.z * l).color(cr, cg, cb, ca).next();
+            b.vertex(m, o.x + dir.x * c, o.y + dir.y * c, o.z + dir.z * c).color(cr, cg, cb, 0).next();
+            b.vertex(m, o.x - perp.x * l, o.y - perp.y * l, o.z - perp.z * l).color(cr, cg, cb, ca).next();
+        }
+    }
+
+    private static void discoAlfa(BufferBuilder b, Matrix4f m, Vector3f d, float tam, int cor, float alfa) {
+        Vector3f a = new Vector3f(0, 1, 0).orthogonalize(d, new Vector3f());
+        if (a.lengthSquared() < 1e-5f) a.set(1, 0, 0);
+        else a.normalize();
+        a.mul(tam * 50f);
+        Vector3f c = new Vector3f(d).cross(a);
+        Vector3f o = new Vector3f(d).mul(50f);
+        int cr = cor >> 16 & 255, cg = cor >> 8 & 255, cb = cor & 255;
+        int ca = (int) (Math.min(1f, alfa) * 255);
+        for (int i = 0; i < 8; i++) {
+            double g = i * Math.PI / 4, h = (i + 1) * Math.PI / 4;
+            b.vertex(m, o.x, o.y, o.z).color(cr, cg, cb, ca).next();
+            for (double ang : new double[]{g, h, h}) {
+                Vector3f p = new Vector3f(o).add(new Vector3f(a).mul((float) Math.cos(ang)))
+                        .add(new Vector3f(c).mul((float) Math.sin(ang)));
+                b.vertex(m, p.x, p.y, p.z).color(cr, cg, cb, 0).next();
+            }
         }
     }
 
