@@ -49,12 +49,12 @@ final class TerraNoCeu {
         float forca = minha ? 0.7f : Math.min(1, 0.15f + suave) * (0.92f + 0.08f * (float) Math.sin(t * 0.15f));
         verm = minha ? 0 : 0.5f * suave;
         Vector3f[] cantos = Aura.cantos(centro, raio * 0.8f, giro, 0.45f * (1 - fim), 0.35f * (1 - fim));
-        if (!explodiu && (minha || Colisao.choque < Colisao.QUEBRA)) Aura.fora(b, m, centro, cantos, aura, forca);
+        if (!explodiu && Colisao.choque < Colisao.QUEBRA) Aura.fora(b, m, centro, cantos, aura, forca);
         float quebra = Colisao.choque - Colisao.QUEBRA + ctx.tickDelta();
         if (explodiu) {
             Colisao.estilhacos(b, m, ultimo, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0));
             Colisao.explosao(b, m, new Vector3f(ultimo).mul(0.9f), ultimoRaio * 0.5f, Colisao.vitoria + ctx.tickDelta());
-        } else if (!minha && Colisao.choque >= 0 && quebra >= 0) {
+        } else if (Colisao.choque >= 0 && quebra >= 0) {
             // o céu se parte em blocos que despencam
             if (quebra < 420) {
                 // mais lento no céu, e a quebra começa por baixo, no lado que toca o mundo
@@ -70,12 +70,12 @@ final class TerraNoCeu {
         }
 
         // raios vermelhos descendo da Terra inimiga até o horizonte
-        if (!minha && Colisao.choque >= 0 && Colisao.choque < Colisao.QUEBRA)
+        if (Colisao.choque >= 0 && Colisao.choque < Colisao.QUEBRA)
             for (int i = -1; i <= 1; i += 2)
                 Colisao.raios(b, m, new Vector3f(i * 12, 45, -20), new Vector3f(i * 75, 2, -55), 14,
                         Colisao.choque + i * 5, Math.min(1, Colisao.choque / 60f));
         // chuva de meteoros durante a colisão
-        if (!minha && Colisao.choque >= 0 && Colisao.choque < 440) {
+        if (Colisao.choque >= 0 && Colisao.choque < 440) {
             Vector3f queda = new Vector3f(-0.45f, -1, 0.2f).normalize();
             for (int i = 0; i < 26; i++) {
                 float k = ((Colisao.choque + ctx.tickDelta()) / (45f + i % 7 * 6) + hash(i, 9, 1)) % 1f;

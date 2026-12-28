@@ -62,7 +62,7 @@ public class NaveVoadora extends Entity {
         if (!mundo.getEntitiesByType(TIPO, e -> e.squaredDistanceTo(Vec3d.ofCenter(console)) < 256).isEmpty()) return;
         NaveVoadora nave = TIPO.create(mundo);
         if (nave == null) return;
-        nave.refreshPositionAndAngles(console.getX() + 4.5, console.getY() + 1, console.getZ() + 0.5, 0, 0);
+        nave.refreshPositionAndAngles(console.getX() + 0.5, console.getY() + 1, console.getZ() + 0.5, 0, 0);
         mundo.spawnEntity(nave);
     }
 

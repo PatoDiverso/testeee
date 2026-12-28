@@ -34,7 +34,6 @@ public final class Missao {
     private static BlockPos naveAqui, naveLa, minhaBomba;
     private static boolean aberta, plantada;
     private static int relogio;
-    private static final Map<UUID, Integer> viagens = new HashMap<>();
     private static final List<UUID> guardas = new ArrayList<>();
     private static final Map<BlockPos, BlockState> antesAqui = new LinkedHashMap<>(), antesLa = new LinkedHashMap<>();
 
@@ -44,7 +43,6 @@ public final class Missao {
         la.getChunk(naveAqui);
         naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, naveAqui);
         for (int i = 0; i < 35; i++) cratera(la, naveLa);
-        construir(la, naveLa, antesLa);
         prepararRuinas(naveLa);
     }
 
@@ -106,15 +104,10 @@ public final class Missao {
             if (item.isOf(IncursaoMod.NAVE)) {
                 if (aberta && !la && naveAqui == null && world.getRegistryKey() == World.OVERWORLD) {
                     naveAqui = pos.up();
-                    construir(p.getServerWorld(), naveAqui, antesAqui);
                     NaveVoadora.garantir(p.getServerWorld(), naveAqui);
                     item.decrement(1);
                 } else p.sendMessage(Text.literal("§7A nave só pode ser montada na sua Terra, durante uma incursão, e uma vez."), true);
                 return ActionResult.FAIL;
-            }
-            if (aberta && pos.equals(la ? naveLa : naveAqui)) {
-                if (!viagens.containsKey(p.getUuid())) decolar(p, la);
-                return ActionResult.SUCCESS;
             }
             if (!bomba) return ActionResult.PASS;
             if (!aberta || !la || plantada) {
@@ -152,13 +145,6 @@ public final class Missao {
         if (p.removeScoreboardTag("incursao_foi_la") && plantada && aberta) Incursao.plantarBomba(p.server, p);
     }
 
-    private static void decolar(ServerPlayerEntity p, boolean voltando) {
-        viagens.put(p.getUuid(), 1); // viagem direta, sem cena
-        // a outra Terra é destruída enquanto a nave voa
-        if (!voltando && naveLa == null) preparar(p.server.getWorld(OUTRA));
-        p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 4));
-    }
-
     static void tick(MinecraftServer server) {
         ServerWorld aqui = server.getOverworld(), la = server.getWorld(OUTRA);
         if (la == null) return;
@@ -167,31 +153,6 @@ public final class Missao {
             for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
                 if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
             return;
-        }
-        for (UUID id : List.copyOf(viagens.keySet())) {
-            int resto = viagens.get(id) - 1;
-            viagens.put(id, resto);
-            if (resto > 0) continue;
-            viagens.remove(id);
-            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
-            if (p == null || !p.isAlive()) continue;
-            if (p.getWorld() == la) {
-                voltar(server, p);
-                if (naveAqui != null) NaveVoadora.garantir(aqui, naveAqui);
-                if (plantada) Incursao.plantarBomba(server, p);
-                continue;
-            }
-            if (naveLa == null) preparar(la);
-            while (!ruinas.isEmpty()) arruinar(la); // nada intacto na chegada
-            p.teleport(la, naveLa.getX() + 1.5, naveLa.getY(), naveLa.getZ() + 0.5, p.getYaw(), 0);
-            NaveVoadora.garantir(la, naveLa);
-            guardar(la, p);
-        }
-        if (relogio % 20 == 0) { // o console volta se for destruído
-            if (naveAqui != null && !aqui.getBlockState(naveAqui).isOf(Blocks.LODESTONE))
-                aqui.setBlockState(naveAqui, Blocks.LODESTONE.getDefaultState());
-            if (naveLa != null && !la.getPlayers().isEmpty() && !la.getBlockState(naveLa).isOf(Blocks.LODESTONE))
-                la.setBlockState(naveLa, Blocks.LODESTONE.getDefaultState());
         }
         if (!la.getPlayers().isEmpty()) arruinar(la);
         if (relogio % 5 == 0) for (ServerPlayerEntity p : la.getPlayers()) inferno(la, p);
@@ -248,7 +209,6 @@ public final class Missao {
     /** Sua Terra vai cair: quem está do outro lado fica lá. */
     static void prender(MinecraftServer server) {
         aberta = false;
-        viagens.clear();
         for (ServerPlayerEntity p : server.getWorld(OUTRA).getPlayers()) p.addCommandTag(Viagem.NA_OUTRA);
     }
 
@@ -261,7 +221,6 @@ public final class Missao {
     static void fechar(MinecraftServer server) {
         ServerWorld la = server.getWorld(OUTRA);
         aberta = false;
-        viagens.clear();
         if (la == null) return;
         for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
             if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);

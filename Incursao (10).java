@@ -98,13 +98,13 @@ public final class Incursao {
             if (tempo == total) {
                 Missao.prender(server);
                 barra.clearPlayers();
-                for (ServerPlayerEntity p : mundo.getPlayers())
+                for (ServerPlayerEntity p : naSuperficie(server))
                     p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
                             net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
                 cutscene(server, 2f); // todos, inclusive quem está no espaço
                 avisar(server, "§4§lOs mundos colidem!");
             }
-            impacto(mundo, tempo - total);
+            impacto(server, tempo - total);
             if (tempo >= total + 440) colidir(server, mundo);
             return;
         }
@@ -144,11 +144,19 @@ public final class Incursao {
         }
     }
 
+    /** Quem está em uma das duas Terras (cópia: a lista muda ao teleportar). */
+    private static java.util.List<ServerPlayerEntity> naSuperficie(MinecraftServer server) {
+        var lista = new java.util.ArrayList<>(server.getOverworld().getPlayers());
+        lista.addAll(server.getWorld(Missao.OUTRA).getPlayers());
+        return lista;
+    }
+
     /** Tremores, explosões, raios e brasas em volta de cada jogador durante a colisão. */
-    private static void impacto(ServerWorld mundo, int t) {
-        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
-        Random random = mundo.random;
-        for (ServerPlayerEntity p : mundo.getPlayers()) {
+    private static void impacto(MinecraftServer server, int t) {
+        boolean destruir = server.getOverworld().getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        for (ServerPlayerEntity p : naSuperficie(server)) {
+            ServerWorld mundo = p.getServerWorld();
+            Random random = mundo.random;
             if (t % 6 == 0) {
                 BlockPos pos = posicaoPerto(mundo, p.getBlockPos(), 10, 48);
                 mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 3f + t / 110f,
@@ -213,10 +221,11 @@ public final class Incursao {
         boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
         avisar(server, "§4§lCOLISÃO!");
         avisar(server, "§8§oVocê ouve bilhões de vozes. Depois, nenhuma.");
-        for (ServerPlayerEntity p : List.copyOf(mundo.getPlayers())) {
+        for (ServerPlayerEntity p : naSuperficie(server)) {
+            ServerWorld onde = p.getServerWorld();
             for (int i = 0; i < 12; i++) {
-                BlockPos pos = posicaoPerto(mundo, p.getBlockPos(), 8, 32);
-                mundo.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
+                BlockPos pos = posicaoPerto(onde, p.getBlockPos(), 8, 32);
+                onde.createExplosion(null, pos.getX(), pos.getY(), pos.getZ(), 6f,
                         destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
             }
             Viagem.exilarNoEspaco(p);
