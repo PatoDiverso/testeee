@@ -114,11 +114,8 @@ final class TelaMachado extends Screen {
                 Vec3d antes = v == null ? pos : v.agora();
                 VOANDO.put(dono, new Voando(antes, pos, relogio));
                 Random r = new Random();
-                ARCOS.add(new Arco(antes, pos, 0x3C78FF, relogio + 7, r.nextLong())); // rastro
-                for (int i = 0; i < 2; i++) // coroa de faíscas em volta da lâmina
-                    ARCOS.add(new Arco(pos, pos.add(r.nextGaussian() * 0.7, r.nextGaussian() * 0.7, r.nextGaussian() * 0.7),
-                            0x7FD0FF, relogio + 3, r.nextLong()));
-                faiscas(client, pos, 5);
+                ARCOS.add(new Arco(antes, pos, 0x3C78FF, relogio + 3, r.nextLong())); // rastro
+                faiscas(client, pos, 1);
             });
         });
         WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharMachados);
