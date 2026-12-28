@@ -91,7 +91,8 @@ public class NaveVoadora extends Entity {
                 setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.35f);
                 double max = turbo ? 1.6 : 0.7;
                 if (noEspaco()) max = turbo ? hiper() : 3;
-                Vec3d alvo = Vec3d.fromPolar(p.getPitch(), p.getYaw()) // direto no olhar.multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
+                // W vai para onde você olha, S dá ré; sem tecla, não anda
+                Vec3d alvo = Vec3d.fromPolar(p.getPitch(), p.getYaw()).multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
                         .add(Vec3d.fromPolar(0, getYaw() - 90).multiply(p.sidewaysSpeed * 0.6))
                         .add(0, subir * 0.7, 0);
                 if (alvo.lengthSquared() > 1) alvo = alvo.normalize();

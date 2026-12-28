@@ -58,7 +58,8 @@ public final class Colisao {
             Vector3f p = new Vector3f(off).mul(1 + voo * vel).add(c);
             float queima = sorte(id + 5);
             boolean lava = queima < 0.22f;
-            int crosta = tipo == 0 ? (sorte(id + 2) < 0.45f ? 0x4C8C33 : sorte(id + 3) < 0.75f ? 0x2456A8 : 0x7A7A7A)
+            int crosta = tipo == 2 ? (sorte(id + 2) < 0.5f ? 0xA2A2A8 : sorte(id + 3) < 0.6f ? 0x8E8E94 : 0x6A6A70)
+                    : tipo == 0 ? (sorte(id + 2) < 0.45f ? 0x4C8C33 : sorte(id + 3) < 0.75f ? 0x2456A8 : 0x7A7A7A)
                     : (sorte(id + 2) < 0.5f ? 0x5A4436 : sorte(id + 3) < 0.6f ? 0x8A2A1A : 0x2B2220);
             int cor = lava && voo > 0 ? (queima < 0.11f ? 0xFF5A14 : 0xFFB020) : crosta;
             float lado = passo * 0.5f * (voo == 0 ? 1 : 0.96f - Math.min(0.55f, voo * 0.08f) * sorte(id + 7));

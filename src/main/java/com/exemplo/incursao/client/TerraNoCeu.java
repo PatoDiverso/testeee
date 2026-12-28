@@ -15,6 +15,7 @@ final class TerraNoCeu {
 
     private static final Vector3f ultimo = new Vector3f(0, 65, -76);
     private static float ultimoRaio = 30;
+    private static final Vector3f ultimaLua = new Vector3f(); // zero = nenhuma desenhada
 
     /** Onde a outra Terra foi desenhada no último quadro. */
     static Vector3f centro() { return new Vector3f(ultimo); }
@@ -22,6 +23,7 @@ final class TerraNoCeu {
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         boolean explodiu = !minha && Colisao.vitoria >= 0; // a inimiga foi destruída
         if (progresso < 0) suave = 0;
+        if (progresso < 0 && !explodiu) ultimaLua.zero();
         if (progresso < 0 && !explodiu) return;
         suave += (progresso - suave) * 0.02f; // cresce sem dar saltos
         float dano = minha ? 0 : suave * (1 + 3 * Math.max(0, Math.min(1, Colisao.choque / (float) Colisao.QUEBRA)));
@@ -61,12 +63,14 @@ final class TerraNoCeu {
             Colisao.estilhacos(b, m, ultimo, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0),
                     Colisao.some(Colisao.vitoria + ctx.tickDelta(), 600));
             Colisao.explosao(b, m, new Vector3f(ultimo).mul(0.9f), ultimoRaio * 0.5f, Colisao.vitoria + ctx.tickDelta());
+            luaSeParte(b, m, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 600);
         } else if (Colisao.choque >= 0 && quebra >= 0) {
             // o céu se parte em blocos que despencam
             if (quebra < 420) {
                 // mais lento no céu, e a quebra começa por baixo, no lado que toca o mundo
                 Colisao.estilhacos(b, m, centro, raio * 0.8f, quebra * 0.6f, 1, new Vector3f(0, -1, 0), Colisao.some(quebra, 420));
                 Colisao.explosao(b, m, new Vector3f(centro).mul(0.12f), 4, quebra);
+                if (!minha) luaSeParte(b, m, raio * 0.8f, quebra, 420);
             }
         } else {
             float a = -t / 1200 * 6.2832f;
@@ -78,7 +82,7 @@ final class TerraNoCeu {
             Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
             if (!minha && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
             if (!minha && e == 0) destrocos(b, m, centro, raio, t);
-            if (!minha) { ultimo.set(centro); ultimoRaio = raio * 0.8f; }
+            if (!minha) { ultimo.set(centro); ultimoRaio = raio * 0.8f; ultimaLua.set(lua); }
         }
 
         // raios vermelhos descendo da Terra inimiga até o horizonte
@@ -102,6 +106,11 @@ final class TerraNoCeu {
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
+    }
+
+    private static void luaSeParte(BufferBuilder b, Matrix4f m, float raioTerra, float t, float fim) {
+        if (ultimaLua.lengthSquared() == 0 || t >= fim) return;
+        Colisao.estilhacos(b, m, ultimaLua, raioTerra * 0.175f, t, 2, new Vector3f(0, -1, 0), Colisao.some(t, fim));
     }
 
     private static final int N = 64; // blocos por lado de cada face

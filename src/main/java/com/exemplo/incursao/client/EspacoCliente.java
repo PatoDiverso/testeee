@@ -85,16 +85,10 @@ final class EspacoCliente {
         disco(b, m, SOL, 0.075f, 0x8A5A1A);
         disco(b, m, SOL, 0.045f, 0xFFF4D0);
 
-        if (cam.x >= 150000) // no chão da Lua, a sua Terra aparece no céu
-        {
-            planeta(b, m, new Vector3f(20, 45, -60), 9, 0);
-            float p = IncursaoClient.progresso; // a outra cresce no céu da Lua
-            if (p >= 0) {
-                float e = Feixe.empurrao();
-                Vector3f la = new Vector3f(-30, 40, -60);
-                planeta(b, m, la, (1.5f + 10 * p) * IncursaoClient.nasce(ctx.tickDelta()) * (1 - e), 1);
-                if (Feixe.ligado()) Feixe.raio(b, m, new Vector3f(20, 45, -60), la);
-            }
+        if (cam.x >= 150000) { // no chão da Lua o mapa do espaço não vale
+            ceuDaLua(b, m, ctx.tickDelta());
+            terminar(tess);
+            return;
         }
         List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso, ctx.world().getTime() + ctx.tickDelta())));
@@ -107,7 +101,7 @@ final class EspacoCliente {
         if (choque >= 0 || vitoria >= 0) todos.removeIf(c -> c.tipo() == 1 || choque >= Colisao.QUEBRA && c.tipo() == 0);
         if (choque >= 0 && choque < Colisao.QUEBRA) todos.add(new Cosmos.Corpo("", inimiga, 300, 1));
         Feixe.encolher(todos);
-        if (vitoria >= 0) todos.removeIf(c -> c.nome().equals("Lua deles"));
+        if (vitoria >= 0 || choque >= Colisao.QUEBRA) todos.removeIf(c -> c.nome().equals("Lua deles"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -134,7 +128,7 @@ final class EspacoCliente {
                 cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
         }
-        if (IncursaoClient.semTerra && cam.x < 150000) { // a fenda para outro universo
+        if (IncursaoClient.semTerra) { // a fenda para outro universo
             Vec3d rel = Cosmos.FENDA.subtract(cam);
             float k = (float) Math.min(1, 90 / rel.length());
             Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
@@ -147,7 +141,7 @@ final class EspacoCliente {
             Colisao.clarao(b, m, o, fr * (0.8f + 0.1f * (float) Math.sin(gira * 0.2f)), 1);
             Colisao.bloco(b, m, o, fr * 0.45f, gira * 0.05f, 0x6A20C0, 0.9f);
         }
-        if (Feixe.ligado() && cam.x < 150000) { // o raio visto do espaço
+        if (Feixe.ligado()) { // o raio visto do espaço
             Vec3d alvo = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
             Vec3d saida = Cosmos.CASA.pos().add(alvo.subtract(Cosmos.CASA.pos()).normalize().multiply(Cosmos.CASA.raio()));
             Vec3d a = saida.subtract(cam), z = alvo.subtract(cam);
@@ -163,12 +157,16 @@ final class EspacoCliente {
             Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
             if (choque >= Colisao.QUEBRA) {
                 float t = choque - Colisao.QUEBRA + tick;
-                for (Vec3d pos : new Vec3d[]{inimiga, Cosmos.CASA.pos()}) {
-                    boolean minha = pos != inimiga;
-                    Vec3d r2 = pos.subtract(cam), lado = (minha ? inimiga : Cosmos.CASA.pos()).subtract(pos);
-                    Colisao.estilhacos(b, m, new Vector3f((float) r2.x, (float) r2.y, (float) r2.z).mul(k),
-                            300 * k, t, minha ? 0 : 1, new Vector3f((float) lado.x, (float) lado.y, (float) lado.z),
-                            Colisao.some(choque + tick, 6000));
+                if (t < 600) { // apaga e some
+                    float opac = Colisao.some(t, 600);
+                    for (Vec3d pos : new Vec3d[]{inimiga, Cosmos.CASA.pos()}) {
+                        boolean minha = pos != inimiga;
+                        Vec3d r2 = pos.subtract(cam), lado = (minha ? inimiga : Cosmos.CASA.pos()).subtract(pos);
+                        Colisao.estilhacos(b, m, new Vector3f((float) r2.x, (float) r2.y, (float) r2.z).mul(k),
+                                300 * k, t, minha ? 0 : 1, new Vector3f((float) lado.x, (float) lado.y, (float) lado.z), opac);
+                    }
+                    // a Lua deles se parte junto, onde estava no instante do impacto
+                    luaEmPedacos(b, m, Cosmos.luaOutra(1, ctx.world().getTime() + tick - t).pos().subtract(cam), t, opac);
                 }
                 Colisao.explosao(b, m, o, 330 * k, t);
             } else if (choque > 40) { // raios entre as Terras e o contato começando a queimar
@@ -187,16 +185,58 @@ final class EspacoCliente {
             Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
             Colisao.explosao(b, m, o, 330 * k, vitoria + tick);
             // a Lua deles vai junto
-            Vec3d dela = Cosmos.luaOutra(Colisao.ondeExplodiu, ctx.world().getTime()).pos().subtract(cam);
-            float kl = (float) Math.min(1, 90 / dela.length());
-            Colisao.estilhacos(b, m, new Vector3f((float) dela.x, (float) dela.y, (float) dela.z).mul(kl),
-                    150 * kl, vitoria + tick, 1, new Vector3f(0, -1, 0), Colisao.some(vitoria + tick, 600));
+            luaEmPedacos(b, m, Cosmos.luaOutra(Colisao.ondeExplodiu, ctx.world().getTime() + tick - (vitoria + tick)).pos().subtract(cam),
+                    vitoria + tick, Colisao.some(vitoria + tick, 600));
         }
+        terminar(tess);
+    }
+
+    private static void terminar(Tessellator tess) {
         tess.draw();
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
+    }
+
+    private static void luaEmPedacos(BufferBuilder b, Matrix4f m, Vec3d rel, float t, float opac) {
+        float k = (float) Math.min(1, 90 / rel.length());
+        Colisao.estilhacos(b, m, new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k),
+                150 * k, t, 2, new Vector3f(0, -1, 0), opac);
+    }
+
+    /** O céu visto do chão da Lua: as duas Terras, o choque e os destroços. */
+    private static void ceuDaLua(BufferBuilder b, Matrix4f m, float tick) {
+        Vector3f casa = new Vector3f(20, 45, -60), la = new Vector3f(-30, 40, -60);
+        float p = IncursaoClient.progresso;
+        int choque = Colisao.choque, vitoria = Colisao.vitoria;
+        float raioLa = 1.5f + 10 * Math.max(0, p);
+        if (choque >= Colisao.QUEBRA) {
+            float t = choque - Colisao.QUEBRA + tick;
+            if (t >= 600) return;
+            Vector3f meio = new Vector3f(casa).lerp(la, 0.3f);
+            Vector3f dele = new Vector3f(la).lerp(casa, 0.6f);
+            Colisao.estilhacos(b, m, casa, 9, t, 0, new Vector3f(dele).sub(casa), Colisao.some(t, 600));
+            Colisao.estilhacos(b, m, dele, 11.5f, t, 1, new Vector3f(casa).sub(dele), Colisao.some(t, 600));
+            Colisao.explosao(b, m, meio, 11, t);
+            return;
+        }
+        planeta(b, m, casa, 9, 0);
+        if (vitoria >= 0) {
+            Vector3f onde = new Vector3f(la);
+            float r = 1.5f + 10 * Colisao.ondeExplodiu;
+            Colisao.estilhacos(b, m, onde, r, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
+            Colisao.explosao(b, m, onde, r, vitoria + tick);
+        } else if (choque >= 0) { // a inimiga avança até a sua
+            float avanco = Math.min(1, (choque + tick) / Colisao.QUEBRA);
+            Vector3f dele = new Vector3f(la).lerp(casa, 0.6f * avanco);
+            planeta(b, m, dele, 11.5f, 1);
+            if (choque > 40) Colisao.raios(b, m, casa, dele, 12, choque + tick, (choque - 40) / 60f);
+        } else if (p >= 0) { // a outra cresce no céu da Lua
+            float e = Feixe.empurrao();
+            planeta(b, m, la, raioLa * IncursaoClient.nasce(tick) * (1 - e), 1);
+            if (Feixe.ligado()) Feixe.raio(b, m, casa, la);
+        }
     }
 
     /** Sem a sua Terra para segurar, a Lua se parte em oito e o miolo fica exposto. */
