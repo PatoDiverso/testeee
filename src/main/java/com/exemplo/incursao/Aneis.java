@@ -49,21 +49,30 @@ public final class Aneis {
     }
 
     private static boolean pode(ServerPlayerEntity p) {
-        return p.isAlive() && !p.isSpectator() && p.getWorld().getRegistryKey() == World.OVERWORLD
+        return p.isAlive() && !p.isSpectator() && AneisPoderes.equipado(p) && p.getWorld().getRegistryKey() == World.OVERWORLD
                 && Incursao.podeEmpurrar();
     }
 
     private static void comecar(MinecraftServer server, ServerPlayerEntity p) {
-        if (usando.containsKey(p.getUuid()) || !pode(p)) return;
-        int falta = recarga.getOrDefault(p.getUuid(), 0) - server.getTicks();
+        if (usando.containsKey(p.getUuid())) return;
+        if (!pode(p)) {
+            if (AneisPoderes.equipado(p)) p.sendMessage(Text.literal("§7Não há incursão para segurar."), true);
+            return;
+        }
+        int falta = falta(server, p.getUuid());
         if (falta > 0) {
-            p.sendMessage(Text.literal("§7Os anéis recarregam em " + (falta / 20 + 1) + " s"), true);
+            p.sendMessage(Text.literal("§7Os anéis recarregam em " + falta + " s"), true);
             return;
         }
         Uso uso = new Uso();
         uso.barra.addPlayer(p);
         usando.put(p.getUuid(), uso);
         som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.4f);
+    }
+
+    /** Segundos até poder segurar a incursão de novo. */
+    static int falta(MinecraftServer server, UUID id) {
+        return (Math.max(0, recarga.getOrDefault(id, 0) - server.getTicks()) + 19) / 20;
     }
 
     private static void tick(MinecraftServer server) {

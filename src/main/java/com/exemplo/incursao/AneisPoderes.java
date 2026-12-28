@@ -1,6 +1,10 @@
 package com.exemplo.incursao;
 
+import dev.emi.trinkets.api.TrinketItem;
+import dev.emi.trinkets.api.TrinketsApi;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.LivingEntity;
@@ -8,8 +12,15 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.mob.Monster;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemGroups;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
@@ -25,10 +36,19 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntPredicate;
 
-/** Dez Anéis: cinco habilidades e a ultimate. */
+/** Dez Anéis: acessório (Trinkets) com cinco habilidades, a ultimate e o "segurar a incursão". */
 public final class AneisPoderes {
-    public static final Identifier PODER = new Identifier("incursao", "poder");
+    public static final Identifier PODER = new Identifier("incursao", "aneis_poder");
+    public static final Identifier ESTADO = new Identifier("incursao", "aneis_estado");
+    public static final Item DEZ_ANEIS = new TrinketItem(new Item.Settings().maxCount(1));
     private static final int[] RECARGA = {120, 160, 500, 300, 360, 1800}; // em ticks
+    // o poder 6 (segurar a incursão) é o último da barra; a recarga dele fica em Aneis
+    private static final int SEGURAR = RECARGA.length, CARGA_MAX = 60;
+    private static final Map<UUID, Estado> estados = new HashMap<>();
+
+    private static final class Estado {
+        int poder, carga, agachado;
+    }
 
     private record Acao(ServerPlayerEntity p, IntPredicate passo, int[] t) {}
 
@@ -36,20 +56,58 @@ public final class AneisPoderes {
     private static final Map<UUID, int[]> livre = new HashMap<>();
 
     static void registrar() {
+        Registry.register(Registries.ITEM, new Identifier("incursao", "dez_aneis"), DEZ_ANEIS);
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(DEZ_ANEIS));
+        // 10+ escolhe o poder, 1 usa o escolhido
         ServerPlayNetworking.registerGlobalReceiver(PODER, (server, player, handler, buf, sender) -> {
-            int id = buf.readByte();
-            server.execute(() -> usar(player, id));
+            int n = buf.readInt();
+            server.execute(() -> {
+                if (!player.isAlive() || player.isSpectator() || !equipado(player)) return;
+                Estado e = estados.computeIfAbsent(player.getUuid(), k -> new Estado());
+                if (n >= 10 && n <= 10 + SEGURAR) e.poder = n - 10;
+                else if (n == 1 && e.poder != SEGURAR) usar(player, e);
+            });
         });
-        ServerTickEvents.END_SERVER_TICK.register(server ->
-                acoes.removeIf(a -> !a.p.isAlive() || a.p.isRemoved() || a.passo.test(a.t[0]++)));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            acoes.removeIf(a -> !a.p.isAlive() || a.p.isRemoved() || a.passo.test(a.t[0]++));
+            atualizar(server);
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             acoes.clear();
             livre.clear();
+            estados.clear();
         });
     }
 
-    private static void usar(ServerPlayerEntity p, int id) {
-        if (id < 0 || id >= RECARGA.length || !p.isAlive() || p.isSpectator()) return;
+    public static boolean equipado(PlayerEntity p) {
+        return TrinketsApi.getTrinketComponent(p).map(c -> c.isEquipped(DEZ_ANEIS)).orElse(false);
+    }
+
+    /** Carga do shift e envio do estado para a barra. */
+    private static void atualizar(MinecraftServer server) {
+        int agora = server.getTicks();
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            if (!equipado(p)) continue;
+            Estado e = estados.computeIfAbsent(p.getUuid(), k -> new Estado());
+            if (p.isSneaking()) {
+                e.carga = Math.min(CARGA_MAX, e.carga + 1);
+                e.agachado = agora;
+            } else if (Math.abs(agora - e.agachado) > 200) e.carga = 0; // a carga dura 10s
+
+            if (agora % 2 != 0) continue;
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeInt(e.poder);
+            buf.writeInt(e.carga * 100 / CARGA_MAX);
+            int[] quando = livre.get(p.getUuid());
+            for (int i = 0; i < RECARGA.length; i++)
+                buf.writeInt(quando == null ? 0 : (Math.max(0, quando[i] - agora) + 19) / 20);
+            buf.writeInt(Aneis.falta(server, p.getUuid()));
+            ServerPlayNetworking.send(p, ESTADO, buf);
+        }
+    }
+
+    private static void usar(ServerPlayerEntity p, Estado e) {
+        int id = e.poder;
         if (acoes.stream().anyMatch(a -> a.p == p)) return; // uma habilidade por vez
         int agora = p.getServer().getTicks();
         int[] quando = livre.computeIfAbsent(p.getUuid(), k -> new int[RECARGA.length]);
@@ -58,20 +116,22 @@ public final class AneisPoderes {
             return;
         }
         quando[id] = agora + RECARGA[id];
+        float forca = 1 + e.carga / (float) CARGA_MAX; // shift carregado: até o dobro do dano
+        e.carga = 0;
         IntPredicate passo = switch (id) {
-            case 0 -> rajada(p);
-            case 1 -> punho(p);
-            case 2 -> escudo(p);
-            case 3 -> danca(p);
-            case 4 -> dragao(p);
-            default -> ultimate(p);
+            case 0 -> rajada(p, forca);
+            case 1 -> punho(p, forca);
+            case 2 -> escudo(p, forca);
+            case 3 -> danca(p, forca);
+            case 4 -> dragao(p, forca);
+            default -> ultimate(p, forca);
         };
         som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.6f);
         acoes.add(new Acao(p, passo, new int[1]));
     }
 
     // 1: até cinco anéis perseguem os inimigos e voltam
-    private static IntPredicate rajada(ServerPlayerEntity p) {
+    private static IntPredicate rajada(ServerPlayerEntity p, float forca) {
         List<LivingEntity> alvos = inimigos(p, 24);
         Vec3d[] pos = new Vec3d[5];
         boolean[] voltando = new boolean[5], fim = new boolean[5];
@@ -93,7 +153,7 @@ public final class AneisPoderes {
                         fim[i] = true;
                         som(p, SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, 1.5f);
                     } else {
-                        if (alvo != null) ferir(p, alvo, 6f, 0.4);
+                        if (alvo != null) ferir(p, alvo, 6f * forca, 0.4);
                         anel(p, pos[i], 0.8, ParticleTypes.CRIT);
                         voltando[i] = true;
                     }
@@ -110,7 +170,7 @@ public final class AneisPoderes {
     }
 
     // 2: carrega 0,6 s e soca com explosão de energia
-    private static IntPredicate punho(ServerPlayerEntity p) {
+    private static IntPredicate punho(ServerPlayerEntity p, float forca) {
         return t -> {
             Vec3d mao = p.getEyePos().add(p.getRotationVector().multiply(0.8)).add(0, -0.4, 0);
             if (t < 12) {
@@ -121,7 +181,7 @@ public final class AneisPoderes {
             p.addVelocity(p.getRotationVector().x * 0.8, 0.1, p.getRotationVector().z * 0.8);
             p.velocityModified = true;
             for (LivingEntity e : inimigos(p, 8))
-                if (e.getBoundingBox().getCenter().distanceTo(alvo) < 3.5) ferir(p, e, 14f, 1.8);
+                if (e.getBoundingBox().getCenter().distanceTo(alvo) < 3.5) ferir(p, e, 14f * forca, 1.8);
             for (double r = 1; r <= 3; r++) anel(p, alvo, r, r % 2 == 0 ? Aneis.OURO : Aneis.CIANO);
             ponto(p, alvo, ParticleTypes.FLASH, 1, 0);
             som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 1.2f);
@@ -130,13 +190,13 @@ public final class AneisPoderes {
     }
 
     // 3: 8 s de resistência; cada golpe recebido solta uma onda
-    private static IntPredicate escudo(ServerPlayerEntity p) {
+    private static IntPredicate escudo(ServerPlayerEntity p, float forca) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 160, 2, false, false));
         return t -> {
             for (int i = 0; i < 3; i++)
                 anel(p, p.getPos().add(0, 0.3 + ((t * 0.08 + i * 0.66) % 2), 0), 1.3, i == 1 ? Aneis.CIANO : Aneis.OURO);
             if (p.hurtTime == 9) {
-                for (LivingEntity e : inimigos(p, 5)) ferir(p, e, 3f, 1.2);
+                for (LivingEntity e : inimigos(p, 5)) ferir(p, e, 3f * forca, 1.2);
                 anel(p, p.getPos().add(0, 1, 0), 3, ParticleTypes.END_ROD);
                 som(p, SoundEvents.ITEM_SHIELD_BLOCK, 0.8f);
             }
@@ -145,7 +205,7 @@ public final class AneisPoderes {
     }
 
     // 4: 3 s girando, depois explode
-    private static IntPredicate danca(ServerPlayerEntity p) {
+    private static IntPredicate danca(ServerPlayerEntity p, float forca) {
         return t -> {
             Vec3d c = p.getPos().add(0, 1, 0);
             for (int i = 0; i < 10; i++) {
@@ -154,17 +214,17 @@ public final class AneisPoderes {
                 ponto(p, q, i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 3, 0.1);
             }
             if (t % 10 == 0) {
-                for (LivingEntity e : inimigos(p, 4)) ferir(p, e, 4f, 0.3);
+                for (LivingEntity e : inimigos(p, 4)) ferir(p, e, 4f * forca, 0.3);
                 som(p, SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, 1.2f);
             }
             if (t < 60) return false;
-            explodir(p, c, 6, 8f, 1.5);
+            explodir(p, c, 6, 8f * forca, 1.5);
             return true;
         };
     }
 
     // 5: alinha os anéis e sobe uma coluna de energia
-    private static IntPredicate dragao(ServerPlayerEntity p) {
+    private static IntPredicate dragao(ServerPlayerEntity p, float forca) {
         return t -> {
             Vec3d base = p.getPos();
             if (t < 20) {
@@ -174,7 +234,7 @@ public final class AneisPoderes {
             int h = t - 20;
             if (h == 0) {
                 for (LivingEntity e : inimigos(p, 6)) {
-                    ferir(p, e, 10f, 0);
+                    ferir(p, e, 10f * forca, 0);
                     e.addVelocity(0, 1.4, 0);
                     e.velocityModified = true;
                 }
@@ -189,7 +249,7 @@ public final class AneisPoderes {
     }
 
     // ultimate: órbita, espiral em forma de dragão, onda de choque e retorno
-    private static IntPredicate ultimate(ServerPlayerEntity p) {
+    private static IntPredicate ultimate(ServerPlayerEntity p, float forca) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 140, 3, false, false));
         return t -> {
             Vec3d c = p.getPos().add(0, 1, 0);
@@ -212,7 +272,7 @@ public final class AneisPoderes {
                 return false;
             }
             if (t == 100) {
-                explodir(p, c, 16, 30f, 2.5);
+                explodir(p, c, 16, 30f * forca, 2.5);
                 som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.8f);
             }
             if (t <= 112) anel(p, c, (t - 99) * 1.3, ParticleTypes.END_ROD);

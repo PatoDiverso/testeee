@@ -68,7 +68,7 @@ final class TelaMachado extends Screen {
         KeyBinding ordenar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Ordem dos ataques", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_O, "Machado da Bifrost"));
         KeyBinding trocar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "Trocar poder (machado/teia)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
+                "Trocar poder (machado/teia/anéis)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_R, "Machado da Bifrost"));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!client.isPaused()) relogio++;
@@ -78,7 +78,10 @@ final class TelaMachado extends Screen {
                 if (segura(client)) {
                     poder = OrdemAtaques.proximo(OrdemAtaques.machado, poder);
                     enviar(10 + poder);
-                } else TeiaCliente.trocar(client); // mesma tecla para a teia
+                } else {
+                    TeiaCliente.trocar(client); // mesma tecla para a teia
+                    AneisCliente.trocar(client); // e para os anéis
+                }
             }
             while (ordenar.wasPressed()) client.setScreen(new TelaOrdem());
             if (segura(client) && poder == 2 && client.currentScreen == null && client.options.useKey.isPressed())
