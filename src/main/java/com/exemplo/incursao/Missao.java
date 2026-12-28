@@ -1,6 +1,7 @@
 package com.exemplo.incursao;
 
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.BlockState;
@@ -21,6 +22,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
@@ -111,18 +113,53 @@ public final class Missao {
             if (!bomba) return ActionResult.PASS;
             if (!aberta || !la || plantada) {
                 p.sendMessage(Text.literal("§7A bomba só pode ser plantada na outra Terra."), true);
-            } else if (pos.getSquaredDistance(naveLa) < 40 * 40) {
-                p.sendMessage(Text.literal("§7Muito perto da nave. Afaste-se pelo menos 40 blocos."), true);
-            } else if (world.getBlockState(pos.offset(hit.getSide())).isReplaceable()) {
-                minhaBomba = pos.offset(hit.getSide());
-                world.setBlockState(minhaBomba, Blocks.TNT.getDefaultState());
-                item.decrement(1);
-                plantada = true;
-                Paz.quebrarTregua();
-                Incursao.avisar(p.server, "§a§lBomba plantada! §eVolte para a nave. Eles vão revidar.");
+            } else {
+                if (naveLa == null) preparar(p.getServerWorld());
+                if (pos.getSquaredDistance(naveLa) < 40 * 40) {
+                    p.sendMessage(Text.literal("§7Muito perto da nave. Afaste-se pelo menos 40 blocos."), true);
+                } else if (world.getBlockState(pos.offset(hit.getSide())).isReplaceable()) {
+                    minhaBomba = pos.offset(hit.getSide());
+                    world.setBlockState(minhaBomba, Blocks.TNT.getDefaultState());
+                    item.decrement(1);
+                    plantada = true;
+                    p.giveItemStack(new ItemStack(IncursaoMod.CONTROLE_BOMBA));
+                    Paz.quebrarTregua();
+                    Incursao.avisar(p.server, "§a§lBomba plantada! §eAtive com o §bControle Remoto §edaqui, do Espaço ou da sua Terra.");
+                }
             }
             p.playerScreenHandler.syncState();
             return ActionResult.FAIL;
+        });
+
+        // Controle Remoto da Bomba: pode ser acionado na Outra Terra, no Espaço ou na Sua Terra!
+        UseItemCallback.EVENT.register((player, world, hand) -> {
+            ItemStack item = player.getStackInHand(hand);
+            if (!item.isOf(IncursaoMod.CONTROLE_BOMBA)) return TypedActionResult.pass(item);
+            if (world.isClient || !(player instanceof ServerPlayerEntity p)) return TypedActionResult.success(item);
+            var dim = world.getRegistryKey();
+            if (dim != World.OVERWORLD && dim != Cosmos.ESPACO && dim != OUTRA) {
+                p.sendMessage(Text.literal("§7Sem sinal daqui. Use na sua Terra, no Espaço ou na outra Terra."), true);
+                return TypedActionResult.fail(item);
+            }
+            if (!aberta || Incursao.progressoAtual() < 0) {
+                p.sendMessage(Text.literal("§7Não há incursão ativa para detonar."), true);
+                return TypedActionResult.fail(item);
+            }
+            if (!plantada) {
+                p.sendMessage(Text.literal("§7Plante a bomba na outra Terra primeiro."), true);
+                return TypedActionResult.fail(item);
+            }
+            ServerWorld la = p.server.getWorld(OUTRA);
+            if (la != null && minhaBomba != null && la.isChunkLoaded(minhaBomba)) {
+                la.setBlockState(minhaBomba, Blocks.AIR.getDefaultState());
+                la.createExplosion(null, minhaBomba.getX() + 0.5, minhaBomba.getY() + 0.5, minhaBomba.getZ() + 0.5,
+                        8f, World.ExplosionSourceType.TNT);
+            }
+            item.decrement(1);
+            plantada = false;
+            minhaBomba = null;
+            Incursao.detonarOutraTerra(p.server);
+            return TypedActionResult.success(item);
         });
     }
 
@@ -161,8 +198,10 @@ public final class Missao {
 
     /** Um overworld em ruínas: grama morta, árvores peladas, crateras e fogo. */
     private static void inferno(ServerWorld la, ServerPlayerEntity p) {
+        if (naveLa == null) preparar(la);
         for (int i = 0; i < 300; i++) {
             BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-48, 48), 0, la.random.nextBetween(-48, 48));
+            if (!la.isChunkLoaded(ar)) continue;
             BlockPos chao = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ar).down();
             if (chao.getSquaredDistance(naveLa) < 64) continue;
             BlockState s = la.getBlockState(chao);
@@ -189,7 +228,7 @@ public final class Missao {
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
         if (!Paz.hostis()) return;
         guardas.removeIf(id -> la.getEntity(id) == null);
-        for (int i = 0; i < 2 && guardas.size() < 4; i++) {
+        for (int i = 0; i < 3 && guardas.size() < 7; i++) {
             EntityType<?> tipo = Invasor.TIPO;
             Entity e = tipo.spawn(la, Incursao.posicaoPerto(la, p.getBlockPos(), 16, 28), SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {

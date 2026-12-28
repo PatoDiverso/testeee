@@ -28,6 +28,9 @@ public class IncursaoMod implements ModInitializer {
     public static final net.minecraft.item.Item BOMBA =
             new net.minecraft.item.Item(new net.minecraft.item.Item.Settings().maxCount(1));
 
+    public static final net.minecraft.item.Item CONTROLE_BOMBA =
+            new net.minecraft.item.Item(new net.minecraft.item.Item.Settings().maxCount(1));
+
     public static final net.minecraft.item.Item NAVE =
             new net.minecraft.item.Item(new net.minecraft.item.Item.Settings().maxCount(1));
 
@@ -35,6 +38,8 @@ public class IncursaoMod implements ModInitializer {
     public void onInitialize() {
         net.minecraft.registry.Registry.register(net.minecraft.registry.Registries.ITEM,
                 new Identifier("incursao", "bomba"), BOMBA);
+        net.minecraft.registry.Registry.register(net.minecraft.registry.Registries.ITEM,
+                new Identifier("incursao", "controle_bomba"), CONTROLE_BOMBA);
         net.minecraft.registry.Registry.register(net.minecraft.registry.Registries.ITEM,
                 new Identifier("incursao", "nave"), NAVE);
         Aneis.registrar();

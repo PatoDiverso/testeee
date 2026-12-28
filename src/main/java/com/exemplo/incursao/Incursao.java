@@ -99,6 +99,14 @@ public final class Incursao {
         Melancolia.tick(mundo, tempo, total, progresso);
         Ruina.nivel(server, Colapso.nivel(progresso));
 
+        // Os invasores agem de forma independente (não esperam você plantar a sua bomba!)
+        // Assim, no multiplayer dá para dividir Equipe Defesa x Equipe Ataque ao mesmo tempo.
+        if (nucleo == null && tempo < total && tempo >= Math.max(100, total / 5) && !mundo.getPlayers().isEmpty()) {
+            ServerPlayerEntity alvo = mundo.getPlayers().get(random.nextInt(mundo.getPlayers().size()));
+            plantarBomba(server, alvo);
+            Paz.quebrarTregua();
+        }
+
         // núcleo destruído: o mundo está salvo
         if (nucleo != null && tempo < total && mundo.isChunkLoaded(nucleo) && !mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN)) {
             avisar(server, "§a§lBomba deles destruída! §aA sua explodiu do outro lado.");
@@ -125,10 +133,15 @@ public final class Incursao {
             if (tempo >= total + 440) colidir(server, mundo);
             return;
         }
-        // farol no Núcleo e distância na tela
+        // farol no Núcleo (com aura roxa ameaçadora), reforço de guardas e distância na tela
         if (nucleo != null && tempo % 4 == 0) {
             mundo.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
                     nucleo.getX() + 0.5, nucleo.getY() + 14, nucleo.getZ() + 0.5, 20, 0.1, 7, 0.1, 0);
+            mundo.spawnParticles(net.minecraft.particle.ParticleTypes.REVERSE_PORTAL,
+                    nucleo.getX() + 0.5, nucleo.getY() + 1.5, nucleo.getZ() + 0.5, 10, 1.2, 1.2, 1.2, 0.02);
+        }
+        if (nucleo != null && tempo % 600 == 0 && mundo.isChunkLoaded(nucleo)) {
+            protegerBomba(mundo, nucleo, 2);
         }
         if (nucleo != null && tempo % 20 == 0) {
             for (ServerPlayerEntity p : mundo.getPlayers()) {
@@ -277,15 +290,93 @@ public final class Incursao {
         return true;
     }
 
+    /** Detonação acionada pelo Controle Remoto da Bomba (da outra Terra, do Espaço ou da sua Terra). */
+    static void detonarOutraTerra(MinecraftServer server) {
+        if (!ativa) return;
+        avisar(server, "§a§lDETONAÇÃO REMOTA! §aA bomba explodiu na outra Terra.");
+        avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
+        ServerWorld mundo = server.getOverworld();
+        if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
+            mundo.setBlockState(nucleo, Blocks.SOUL_LANTERN.getDefaultState());
+        nucleo = null;
+        cutscene(server, 7f);
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
+            p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.5f, 0.5f);
+        for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) Viagem.exilarNoEspaco(p);
+        encerrar(server);
+    }
+
     static void plantarBomba(MinecraftServer server, ServerPlayerEntity p) {
         ServerWorld mundo = server.getOverworld();
         if (!ativa || nucleo != null || tempo >= total) return;
         nucleo = posicaoPerto(mundo, p.getBlockPos(), 30, 50);
         blocoOriginal = mundo.getBlockState(nucleo);
+
+        // Fortificação de contenção ao redor da bomba para torná-la mais difícil de quebrar
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos base = nucleo.add(dx, -1, dz);
+                if (mundo.getBlockState(base).isAir() || mundo.getBlockState(base).isReplaceable()
+                        || !mundo.getBlockState(base).isOf(Blocks.BEDROCK)) {
+                    mundo.setBlockState(base, (dx == 0 || dz == 0 ? Blocks.OBSIDIAN : Blocks.BLACKSTONE).getDefaultState());
+                }
+            }
+        }
+        // 4 blocos de proteção lateral (obsidianas/blackstone) nos lados cardeais
+        for (int[] off : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            BlockPos lado = nucleo.add(off[0], 0, off[1]);
+            if (!mundo.getBlockState(lado).isOf(Blocks.BEDROCK))
+                mundo.setBlockState(lado, Blocks.OBSIDIAN.getDefaultState());
+        }
+        // Pilares curtos nos cantos com lanterna das almas
+        for (int dx : new int[]{-1, 1}) {
+            for (int dz : new int[]{-1, 1}) {
+                BlockPos canto = nucleo.add(dx, 0, dz);
+                BlockPos topo = nucleo.add(dx, 1, dz);
+                if (!mundo.getBlockState(canto).isOf(Blocks.BEDROCK))
+                    mundo.setBlockState(canto, Blocks.BLACKSTONE.getDefaultState());
+                if (!mundo.getBlockState(topo).isOf(Blocks.BEDROCK))
+                    mundo.setBlockState(topo, Blocks.SOUL_LANTERN.getDefaultState());
+            }
+        }
+
         mundo.setBlockState(nucleo, Blocks.CRYING_OBSIDIAN.getDefaultState());
+        // Escolta inicial protegendo a bomba
+        protegerBomba(mundo, nucleo, 3);
         p.giveItemStack(new net.minecraft.item.ItemStack(net.minecraft.item.Items.DIAMOND_PICKAXE));
-        avisar(server, "§4§lELES PLANTARAM UMA BOMBA! §cDestrua a obsidiana chorona em X "
+        avisar(server, "§4§lELES PLANTARAM UMA BOMBA FORTIFICADA! §cQuebre a obsidiana chorona protegida por guardas em X "
                 + nucleo.getX() + " Y " + nucleo.getY() + " Z " + nucleo.getZ());
+    }
+
+    /** Spawna guardas da bomba ao redor do núcleo, respeitando o limite de invasores. */
+    private static void protegerBomba(ServerWorld mundo, BlockPos centro, int qtd) {
+        invasores.removeIf(id -> {
+            Entity e = mundo.getEntity(id);
+            return e == null || !e.isAlive();
+        });
+        int pertoDaBomba = mundo.getEntitiesByClass(Invasor.class,
+                new net.minecraft.util.math.Box(centro).expand(16), Entity::isAlive).size();
+        for (int i = 0; i < qtd && pertoDaBomba < 4 && invasores.size() < 8; i++) {
+            BlockPos pos = posicaoPerto(mundo, centro, 3, 7);
+            Entity e = Invasor.TIPO.spawn(mundo, pos, SpawnReason.EVENT);
+            if (e instanceof MobEntity mob) {
+                mob.setCustomName(Text.literal("§4Guarda da Bomba"));
+                mob.setGlowing(true);
+                mob.equipStack(net.minecraft.entity.EquipmentSlot.CHEST,
+                        new net.minecraft.item.ItemStack(net.minecraft.item.Items.IRON_CHESTPLATE));
+                mob.equipStack(net.minecraft.entity.EquipmentSlot.MAINHAND,
+                        new net.minecraft.item.ItemStack(i % 2 == 0 ? net.minecraft.item.Items.IRON_SWORD : net.minecraft.item.Items.BOW));
+                if (mob instanceof Invasor inv) {
+                    inv.setEquipmentDropChance(net.minecraft.entity.EquipmentSlot.CHEST, 0f);
+                    inv.setEquipmentDropChance(net.minecraft.entity.EquipmentSlot.MAINHAND, 0f);
+                }
+                ServerPlayerEntity maisPerto = (ServerPlayerEntity) mundo.getClosestPlayer(
+                        centro.getX(), centro.getY(), centro.getZ(), 48, false);
+                if (maisPerto != null) mob.setTarget(maisPerto);
+                invasores.add(mob.getUuid());
+                pertoDaBomba++;
+            }
+        }
     }
 
     static void invadir(ServerWorld mundo, ServerPlayerEntity p) {
@@ -294,7 +385,7 @@ public final class Incursao {
             return e == null || !e.isAlive();
         });
         EntityType<?>[] tipos = {Invasor.TIPO};
-        for (int i = 0; i < 2 && invasores.size() < 4; i++) {
+        for (int i = 0; i < 3 && invasores.size() < 8; i++) {
             EntityType<?> tipo = tipos[mundo.random.nextInt(tipos.length)];
             Entity e = tipo.spawn(mundo, posicaoPerto(mundo, p.getBlockPos(), 12, 24), SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {
@@ -322,7 +413,8 @@ public final class Incursao {
         ativa = false;
         destruida = true;
         novaTerra = false;
-        if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
+        if (nucleo != null && mundo.isChunkLoaded(nucleo))
+            mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
         barra.clearPlayers();
         depois = 6000;
         mundo.setWeather(6000, 0, false, false);
@@ -368,8 +460,8 @@ public final class Incursao {
         ativa = false;
         empurrando = false;
         ServerWorld mundo = server.getOverworld();
-        if (nucleo != null && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
-            mundo.setBlockState(nucleo, blocoOriginal);
+        if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
+            mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
         for (UUID id : invasores) {
             Entity e = mundo.getEntity(id);
             if (e != null) e.discard();

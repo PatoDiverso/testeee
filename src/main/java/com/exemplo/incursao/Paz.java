@@ -49,7 +49,7 @@ final class Paz {
     private static int pagos;
     private static BlockPos blocoAqui;
     private static boolean hostis, respondeu, desistiram, falhou;
-    private static int espera, disparo;
+    private static int espera, disparo, proximaEntrega;
     private static final int CARGA = 100; // 5 s de raio antes do resultado
     private static final float CHANCE = 0.3f;
     private static final int PACIENCIA = 600; // 30 s para responder
@@ -139,9 +139,13 @@ final class Paz {
             falar(p, i, "Já tenho a sua palavra. Fale com os outros.");
             return;
         }
-        // quem perdeu o item recebe outro
-        if (pagos == TODOS && blocoAqui == null && !p.getInventory().contains(new ItemStack(REPULSOR)))
+        // quem perdeu o item recebe outro (com recarga de 30 s para evitar duplicação)
+        int agora = p.server.getTicks();
+        if (pagos == TODOS && blocoAqui == null && agora >= proximaEntrega
+                && !p.getInventory().contains(new ItemStack(REPULSOR))) {
             p.giveItemStack(new ItemStack(REPULSOR));
+            proximaEntrega = agora + 600;
+        }
     }
 
     private static void falar(ServerPlayerEntity p, int i, String texto) {
@@ -201,7 +205,7 @@ final class Paz {
     static void encerrar(ServerWorld mundo) {
         tirar(mundo);
         hostis = respondeu = desistiram = falhou = false;
-        espera = disparo = 0;
+        espera = disparo = proximaEntrega = 0;
     }
 
     /** Remove os emissários; o Repulsor plantado continua no mundo. */

@@ -74,9 +74,9 @@ final class Melancolia {
     };
 
     static void tick(ServerWorld mundo, int tempo, int total, float progresso) {
-        // uma transmissão a cada 1/9 da contagem
-        int passo = total / 9;
-        if (tempo % passo == 0 && tempo / passo <= RADIO.length) {
+        // uma transmissão a cada 1/9 da contagem (protegido contra total < 9)
+        int passo = Math.max(1, total / 9);
+        if (total >= 9 && tempo % passo == 0 && tempo / passo <= RADIO.length) {
             String fala = RADIO[tempo / passo - 1];
             for (ServerPlayerEntity p : mundo.getPlayers()) {
                 p.sendMessage(Text.literal("§8[rádio da outra Terra] §7§o" + fala), false);
@@ -221,7 +221,7 @@ final class Melancolia {
             if (tempo % 900 == 60) {
                 p.sendMessage(Text.literal("§cEles atravessaram. Querem salvar a própria casa."), true);
                 EntityType<?>[] tipos = {Invasor.TIPO};
-                for (int i = 0; i < 1 + (int) (2 * progresso) && inimigos.size() < 5; i++)
+                for (int i = 0; i < 1 + (int) (2 * progresso) && inimigos.size() < 9; i++)
                     soldado(mundo, p, tipos[mundo.random.nextInt(tipos.length)], "§cSoldado da outra Terra");
             }
             if (!chefeVeio && progresso > 0.6f) {
@@ -252,6 +252,7 @@ final class Melancolia {
         List<BlockPos> vizinhas = new ArrayList<>();
         queimando.entrySet().removeIf(folha -> {
             BlockPos pos = folha.getKey();
+            if (!mundo.isChunkLoaded(pos)) return true;
             BlockState atual = mundo.getBlockState(pos);
             if (!inflamavel(atual)) return true;
             // menos partículas, já que agora muita coisa queima ao mesmo tempo
@@ -304,9 +305,10 @@ final class Melancolia {
                 fendas.put(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 20), 1200);
             // pedaços do chão sobem para o céu
             if (progresso > Colapso.COLAPSO && tempo % 3 == 0 && rochas.size() < 60) {
-                BlockPos chao = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES,
-                        p.getBlockPos().add(mundo.random.nextBetween(-24, 24), 0,
-                                mundo.random.nextBetween(-24, 24))).down();
+                BlockPos alvo = p.getBlockPos().add(mundo.random.nextBetween(-24, 24), 0,
+                        mundo.random.nextBetween(-24, 24));
+                if (!mundo.isChunkLoaded(alvo)) continue;
+                BlockPos chao = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, alvo).down();
                 BlockState s = mundo.getBlockState(chao);
                 if ((s.isIn(BlockTags.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))
                         && chao.getSquaredDistance(p.getBlockPos()) > 25) {
@@ -331,7 +333,7 @@ final class Melancolia {
             f.setValue(f.getValue() - 1);
             if (tempo % 3 == 0) mundo.spawnParticles(ParticleTypes.REVERSE_PORTAL,
                     pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 0.5, 40, 0.15, 1.8, 0.15, 0.02);
-            if (f.getValue() % 300 == 0 && Paz.hostis() && inimigos.size() < 7 && !mundo.getPlayers().isEmpty()) {
+            if (f.getValue() % 300 == 0 && Paz.hostis() && inimigos.size() < 10 && !mundo.getPlayers().isEmpty()) {
                 MobEntity m = soldado(mundo, mundo.getPlayers().get(0), Invasor.TIPO, "§5Vindo da fenda");
                 if (m != null) m.refreshPositionAfterTeleport(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
             }
@@ -341,8 +343,9 @@ final class Melancolia {
 
     private static void murchar(ServerWorld mundo, BlockPos centro) {
         if (Incursao.progressoAtual() < Colapso.DEGRADACAO) return;
-        BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING,
-                centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32)));
+        BlockPos alvo = centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32));
+        if (!mundo.isChunkLoaded(alvo)) return;
+        BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING, alvo);
         BlockState emCima = mundo.getBlockState(topo);
         if (emCima.isIn(BlockTags.SMALL_FLOWERS)) trocar(mundo, topo, Blocks.DEAD_BUSH.getDefaultState());
         else if (emCima.isOf(Blocks.GRASS) || neve(emCima)) trocar(mundo, topo, Blocks.AIR.getDefaultState());

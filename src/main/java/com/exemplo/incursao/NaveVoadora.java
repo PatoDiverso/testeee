@@ -48,6 +48,9 @@ public class NaveVoadora extends Entity {
         super(tipo, world);
     }
 
+    public static final Identifier CONTROLE = new Identifier("incursao", "nave_controle");
+    private static final Map<UUID, float[]> CONTROLES = new HashMap<>(); // {turbo (0/1), subir (-1..1)}
+
     static void registrar() {
         Registry.register(Registries.ENTITY_TYPE, new Identifier("incursao", "nave_voadora"), TIPO);
         ServerTickEvents.END_SERVER_TICK.register(NaveVoadora::embarcar);
@@ -55,9 +58,17 @@ public class NaveVoadora extends Entity {
             int destino = buf.readInt();
             s.execute(() -> dobrar(p, destino));
         });
+        ServerPlayNetworking.registerGlobalReceiver(CONTROLE, (s, p, handler, buf, sender) -> {
+            boolean t = buf.readBoolean();
+            float sub = MathHelper.clamp(buf.readFloat(), -1f, 1f);
+            s.execute(() -> CONTROLES.put(p.getUuid(), new float[]{t ? 1f : 0f, sub}));
+        });
     }
 
-    static void esquecer() { ESPERA.clear(); }
+    static void esquecer() {
+        ESPERA.clear();
+        CONTROLES.clear();
+    }
 
     static void criar(ServerWorld mundo, BlockPos onde) {
         NaveVoadora nave = TIPO.create(mundo);
@@ -89,12 +100,22 @@ public class NaveVoadora extends Entity {
                 // a nave vira suavemente para onde você olha
                 setYaw(getYaw() + MathHelper.wrapDegrees(p.getYaw() - getYaw()) * 0.15f);
                 setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.35f);
-                double max = turbo ? 1.6 : 0.7;
-                if (noEspaco()) max = turbo ? hiper() : 3;
+                // controles isolados por jogador: funciona tanto em singleplayer quanto em multiplayer/LAN
+                boolean usaTurbo = turbo;
+                float usaSubir = subir;
+                if (!getWorld().isClient) {
+                    float[] ctrl = CONTROLES.get(p.getUuid());
+                    if (ctrl != null) {
+                        usaTurbo = ctrl[0] > 0.5f;
+                        usaSubir = ctrl[1];
+                    }
+                }
+                double max = usaTurbo ? 1.6 : 0.7;
+                if (noEspaco()) max = usaTurbo ? hiper() : 3;
                 // W vai para onde você olha, S dá ré; sem tecla, não anda
                 Vec3d alvo = Vec3d.fromPolar(p.getPitch(), p.getYaw()).multiply(p.forwardSpeed > 0 ? 1 : p.forwardSpeed * 0.5)
                         .add(Vec3d.fromPolar(0, getYaw() - 90).multiply(p.sidewaysSpeed * 0.6))
-                        .add(0, subir * 0.7, 0);
+                        .add(0, usaSubir * 0.7, 0);
                 if (alvo.lengthSquared() > 1) alvo = alvo.normalize();
                 // acelera aos poucos; soltando as teclas, desliza (mais no espaço)
                 double resposta = alvo.lengthSquared() >= 0.01 ? 0.15 : noEspaco() ? 0.03 : 0.12;
@@ -114,7 +135,8 @@ public class NaveVoadora extends Entity {
     /** Turbo no espaço: até 600 m/s longe de tudo, freando sozinho perto de um planeta. */
     private double hiper() {
         double livre = Double.MAX_VALUE;
-        for (Cosmos.Corpo c : Cosmos.corpos(incursao, getWorld().getTime()))
+        float prog = getWorld().isClient ? incursao : Incursao.progressoAtual();
+        for (Cosmos.Corpo c : Cosmos.corpos(prog, getWorld().getTime()))
             livre = Math.min(livre, Cosmos.distanciaCubo(getPos(), c) - c.raio());
         return MathHelper.clamp(livre / 50, 8, 30);
     }
@@ -122,7 +144,8 @@ public class NaveVoadora extends Entity {
     private void bater() {
         Vec3d antes = new Vec3d(prevX, prevY, prevZ), passo = getPos().subtract(antes);
         var rochas = new java.util.ArrayList<>(Cosmos.ASTEROIDES);
-        if (incursao >= 0) rochas.add(Cosmos.luaOutra(incursao, getWorld().getTime()));
+        float prog = getWorld().isClient ? incursao : Incursao.progressoAtual();
+        if (prog >= 0) rochas.add(Cosmos.luaOutra(prog, getWorld().getTime()));
         for (Cosmos.Corpo a : rochas) {
             // confere o caminho todo do tick: no turbo a nave atravessava as rochas pequenas
             double t = passo.lengthSquared() == 0 ? 0 : MathHelper.clamp(a.pos().subtract(antes).dotProduct(passo) / passo.lengthSquared(), 0, 1);
@@ -256,8 +279,14 @@ public class NaveVoadora extends Entity {
     private static void embarcar(MinecraftServer s) {
         ServerWorld espaco = s.getWorld(Cosmos.ESPACO);
         if (espaco != null)
-            for (ServerPlayerEntity p : espaco.getPlayers())
+            for (ServerPlayerEntity p : espaco.getPlayers()) {
                 if (p.getX() >= SOLO_LUA) expandirLua(p);
+                // resgate: se o servidor caiu durante a transferência, ninguém fica preso caindo no vazio sem nave
+                else if (p.isAlive() && !p.isSpectator() && !(p.getVehicle() instanceof NaveVoadora)
+                        && !ESPERA.containsKey(p.getUuid())) {
+                    ESPERA.put(p.getUuid(), new Espera(espaco, 2, null));
+                }
+            }
         if (espaco != null && s.getTicks() % 10 == 0)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
                 if (p.getX() < SOLO_LUA) continue; // gravidade baixa só na Lua

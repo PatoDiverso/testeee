@@ -47,6 +47,7 @@ final class Viagem {
         net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(net.minecraft.item.ItemGroups.TOOLS)
                 .register(aba -> {
                     aba.add(IncursaoMod.BOMBA);
+                    aba.add(IncursaoMod.CONTROLE_BOMBA);
                     aba.add(IncursaoMod.NAVE);
                     aba.add(machado);
                     aba.add(coracao);
@@ -89,7 +90,7 @@ final class Viagem {
                         p.getX(), p.getY() + 8, p.getZ(), 12, 14, 4, 14, 0);
                 a.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
                         p.getX(), p.getY() + 6, p.getZ(), 4, 18, 8, 18, 0.005);
-                if (server.getTicks() % 4 == 0) nevoa(a, p);
+                if (server.getTicks() % 20 == 0) nevoa(a, p);
             }
         });
         // morrer não serve de fuga para quem ficou preso
@@ -110,8 +111,9 @@ final class Viagem {
         });
     }
 
-    /** Nuvens azuis, verdes e escuras em volta da árvore, visíveis de longe. */
+    /** Nuvens azuis, verdes e escuras em volta do jogador (perto da árvore). */
     private static void nevoa(ServerWorld a, ServerPlayerEntity p) {
+        if (p.squaredDistanceTo(0, 100, 0) > 260 * 260) return;
         float[][] cores = {{0.35f, 0.75f, 0.95f}, {0.3f, 0.8f, 0.5f}, {0.03f, 0.08f, 0.1f}};
         for (int n = 0; n < 24; n++) {
             float[] cor = cores[n % 3];

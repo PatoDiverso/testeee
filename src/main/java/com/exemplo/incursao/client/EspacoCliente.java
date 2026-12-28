@@ -45,6 +45,12 @@ final class EspacoCliente {
             pilotando = agora;
             NaveVoadora.incursao = IncursaoClient.progresso;
             NaveVoadora.turbo = c.options.sprintKey.isPressed();
+            if (agora) {
+                net.minecraft.network.PacketByteBuf buf = net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create();
+                buf.writeBoolean(NaveVoadora.turbo);
+                buf.writeFloat(NaveVoadora.subir);
+                net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(NaveVoadora.CONTROLE, buf);
+            }
             while (dobra.wasPressed())
                 if (c.player != null && c.player.getVehicle() instanceof NaveVoadora n && n.noEspaco())
                     c.setScreen(new TelaDobra());
