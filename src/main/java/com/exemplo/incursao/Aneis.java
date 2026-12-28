@@ -25,8 +25,8 @@ import java.util.UUID;
 public final class Aneis {
     public static final Identifier SEGURAR = new Identifier("incursao", "segurar");
     private static final int MAXIMO = 200, RECARGA = 1200; // 10 s segurando, 60 s de recarga
-    private static final DustParticleEffect OURO = new DustParticleEffect(new Vector3f(1f, 0.75f, 0.2f), 0.8f);
-    private static final DustParticleEffect CIANO = new DustParticleEffect(new Vector3f(0.2f, 0.9f, 1f), 1.2f);
+    static final DustParticleEffect OURO = new DustParticleEffect(new Vector3f(1f, 0.75f, 0.2f), 0.8f);
+    static final DustParticleEffect CIANO = new DustParticleEffect(new Vector3f(0.2f, 0.9f, 1f), 1.2f);
 
     private static final class Uso {
         int tempo;
