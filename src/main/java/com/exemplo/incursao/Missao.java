@@ -35,7 +35,7 @@ public final class Missao {
             RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "outra_terra"));
     private static BlockPos naveAqui, naveLa, minhaBomba;
     private static boolean aberta, plantada;
-    private static int relogio;
+    private static int relogio, travaControle;
     private static final List<UUID> guardas = new ArrayList<>();
 
     private static final ArrayDeque<BlockPos> ruinas = new ArrayDeque<>();
@@ -122,13 +122,15 @@ public final class Missao {
                     world.setBlockState(minhaBomba, Blocks.TNT.getDefaultState());
                     item.decrement(1);
                     plantada = true;
+                    travaControle = p.server.getTicks() + 40; // 2 s para armar: impede detonar no mesmo clique
+                    p.getItemCooldownManager().set(IncursaoMod.CONTROLE_BOMBA, 40);
                     p.giveItemStack(new ItemStack(IncursaoMod.CONTROLE_BOMBA));
                     Paz.quebrarTregua();
                     Incursao.avisar(p.server, "§a§lBomba plantada! §eAtive com o §bControle Remoto §edaqui, do Espaço ou da sua Terra.");
                 }
             }
             p.playerScreenHandler.syncState();
-            return ActionResult.FAIL;
+            return ActionResult.CONSUME;
         });
 
         // Controle Remoto da Bomba: pode ser acionado na Outra Terra, no Espaço ou na Sua Terra!
@@ -148,6 +150,9 @@ public final class Missao {
             if (!plantada) {
                 p.sendMessage(Text.literal("§7Plante a bomba na outra Terra primeiro."), true);
                 return TypedActionResult.fail(item);
+            }
+            if (p.server.getTicks() < travaControle) {
+                return TypedActionResult.pass(item);
             }
             ServerWorld la = p.server.getWorld(OUTRA);
             if (la != null && minhaBomba != null && la.isChunkLoaded(minhaBomba)) {
@@ -281,5 +286,6 @@ public final class Missao {
         }
         naveAqui = naveLa = minhaBomba = null;
         plantada = false;
+        travaControle = 0;
     }
 }
