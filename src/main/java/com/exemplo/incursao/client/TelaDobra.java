@@ -12,7 +12,7 @@ final class TelaDobra extends Screen {
     @Override
     protected void init() {
         int linha = 0;
-        for (int i = 0; <= Cosmos.CORPOS.length; i++) {
+        for (int i = 0; i <= Cosmos.CORPOS.length; i++) {
             if (i == 1 && IncursaoClient.progresso < 0) continue;
             if (i == 0 && IncursaoClient.semTerra || i == 3 && !IncursaoClient.semTerra) continue;
             int destino = i;
