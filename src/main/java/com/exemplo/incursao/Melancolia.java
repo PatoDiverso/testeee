@@ -215,6 +215,7 @@ final class Melancolia {
             Entity e = mundo.getEntity(id);
             return e != null && !e.isAlive();
         });
+        if (!Paz.hostis()) return;
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             if (p.isCreative() || p.isSpectator()) continue;
             if (tempo % 900 == 60) {
@@ -330,7 +331,7 @@ final class Melancolia {
             f.setValue(f.getValue() - 1);
             if (tempo % 3 == 0) mundo.spawnParticles(ParticleTypes.REVERSE_PORTAL,
                     pos.getX() + 0.5, pos.getY() + 3, pos.getZ() + 0.5, 40, 0.15, 1.8, 0.15, 0.02);
-            if (f.getValue() % 300 == 0 && inimigos.size() < 7 && !mundo.getPlayers().isEmpty()) {
+            if (f.getValue() % 300 == 0 && Paz.hostis() && inimigos.size() < 7 && !mundo.getPlayers().isEmpty()) {
                 MobEntity m = soldado(mundo, mundo.getPlayers().get(0), Invasor.TIPO, "§5Vindo da fenda");
                 if (m != null) m.refreshPositionAfterTeleport(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
             }

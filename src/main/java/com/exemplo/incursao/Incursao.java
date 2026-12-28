@@ -31,6 +31,7 @@ import java.util.UUID;
 public final class Incursao {
     private static boolean ativa;
     private static int tempo, total, depois;
+    private static boolean empurrando;
     private static BlockPos nucleo;
     private static BlockState blocoOriginal;
     private static final List<UUID> invasores = new ArrayList<>();
@@ -77,7 +78,18 @@ public final class Incursao {
         ServerWorld la = server.getWorld(Missao.OUTRA);
         if (server.getPlayerManager().getPlayerList().isEmpty()) return; // pausa só sem ninguém no servidor
 
+        if (empurrando) { // as Terras se afastam em ~10 s
+            tempo = Math.max(0, tempo - Math.max(1, total / 200));
+            sincronizar(server, (float) tempo / total);
+            if (tempo == 0) {
+                avisar(server, "§a§lAs duas Terras se afastaram. Ninguém precisou morrer.");
+                encerrar(server);
+            }
+            return;
+        }
+
         tempo++;
+        Paz.tick(mundo, tempo, total);
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
         Ruina.nivel(server, Colapso.nivel(progresso));
@@ -140,7 +152,7 @@ public final class Incursao {
                     mundo.spawnEntity(raio);
                 }
             }
-            if (tempo % 900 == 0) invadir(mundo, p);
+            if (tempo % 900 == 0 && Paz.hostis()) invadir(mundo, p);
         }
     }
 
@@ -189,6 +201,13 @@ public final class Incursao {
         }
     }
 
+    static boolean empurrar(MinecraftServer server) {
+        if (!ativa || empurrando || tempo >= total) return false;
+        empurrando = true;
+        avisar(server, "§bO Repulsor acorda. A outra Terra começa a recuar.");
+        return true;
+    }
+
     static void plantarBomba(MinecraftServer server, ServerPlayerEntity p) {
         ServerWorld mundo = server.getOverworld();
         if (!ativa || nucleo != null || tempo >= total) return;
@@ -200,7 +219,7 @@ public final class Incursao {
                 + nucleo.getX() + " Y " + nucleo.getY() + " Z " + nucleo.getZ());
     }
 
-    private static void invadir(ServerWorld mundo, ServerPlayerEntity p) {
+    static void invadir(ServerWorld mundo, ServerPlayerEntity p) {
         invasores.removeIf(id -> {
             Entity e = mundo.getEntity(id);
             return e == null || !e.isAlive();
@@ -276,6 +295,7 @@ public final class Incursao {
         if (!ativa && depois == 0) return;
         depois = 0;
         ativa = false;
+        empurrando = false;
         ServerWorld mundo = server.getOverworld();
         if (nucleo != null && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, blocoOriginal);
@@ -286,6 +306,7 @@ public final class Incursao {
         invasores.clear();
         Missao.encerrar(server);
         Melancolia.encerrar(mundo);
+        Paz.encerrar(mundo);
         Ruina.parar(server);
         mundo.setWeather(6000, 0, false, false);
         sincronizar(server, -1f);

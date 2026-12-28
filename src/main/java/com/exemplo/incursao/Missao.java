@@ -118,6 +118,7 @@ public final class Missao {
                 world.setBlockState(minhaBomba, Blocks.TNT.getDefaultState());
                 item.decrement(1);
                 plantada = true;
+                Paz.quebrarTregua();
                 Incursao.avisar(p.server, "§a§lBomba plantada! §eVolte para a nave. Eles vão revidar.");
             }
             p.playerScreenHandler.syncState();
@@ -186,6 +187,7 @@ public final class Missao {
     }
 
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
+        if (!Paz.hostis()) return;
         guardas.removeIf(id -> la.getEntity(id) == null);
         for (int i = 0; i < 2 && guardas.size() < 4; i++) {
             EntityType<?> tipo = Invasor.TIPO;
