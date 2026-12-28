@@ -239,6 +239,11 @@ public final class Incursao {
         }
     }
 
+    /** Adia a colisão em alguns ticks (Dez Anéis). */
+    static void atrasar(int ticks) {
+        if (podeEmpurrar()) total += ticks;
+    }
+
     static boolean podeEmpurrar() {
         return ativa && !empurrando && tempo < total;
     }

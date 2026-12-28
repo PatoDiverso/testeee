@@ -1,0 +1,31 @@
+package com.exemplo.incursao.client;
+
+import com.exemplo.incursao.Aneis;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import org.lwjgl.glfw.GLFW;
+
+final class AneisCliente {
+    private static boolean antes;
+
+    static void registrar() {
+        KeyBinding tecla = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Segurar a incursão", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "Dez Anéis"));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player == null) {
+                antes = false;
+                return;
+            }
+            boolean agora = tecla.isPressed();
+            if (agora == antes) return;
+            antes = agora;
+            var buf = PacketByteBufs.create();
+            buf.writeBoolean(agora);
+            ClientPlayNetworking.send(Aneis.SEGURAR, buf);
+        });
+    }
+}

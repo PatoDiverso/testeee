@@ -35,6 +35,7 @@ public class IncursaoClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         EspacoCliente.registrar();
+        AneisCliente.registrar();
         TelaMachado.registrar();
         TeiaCliente.registrar();
         Feixe.registrar();

@@ -1,0 +1,144 @@
+package com.exemplo.incursao;
+
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.entity.boss.BossBar;
+import net.minecraft.entity.boss.ServerBossBar;
+import net.minecraft.particle.DustParticleEffect;
+import net.minecraft.particle.ParticleTypes;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+import net.minecraft.world.World;
+import org.joml.Vector3f;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** Dez Anéis: segurar a incursão. */
+public final class Aneis {
+    public static final Identifier SEGURAR = new Identifier("incursao", "segurar");
+    private static final int MAXIMO = 200, RECARGA = 1200; // 10 s segurando, 60 s de recarga
+    private static final DustParticleEffect OURO = new DustParticleEffect(new Vector3f(1f, 0.75f, 0.2f), 0.8f);
+    private static final DustParticleEffect CIANO = new DustParticleEffect(new Vector3f(0.2f, 0.9f, 1f), 1.2f);
+
+    private static final class Uso {
+        int tempo;
+        final ServerBossBar barra = new ServerBossBar(Text.literal("Dez Anéis"), BossBar.Color.BLUE, BossBar.Style.PROGRESS);
+    }
+
+    private static final Map<UUID, Uso> usando = new HashMap<>();
+    private static final Map<UUID, Integer> recarga = new HashMap<>(); // tick do servidor em que libera
+
+    static void registrar() {
+        ServerPlayNetworking.registerGlobalReceiver(SEGURAR, (server, player, handler, buf, sender) -> {
+            boolean apertou = buf.readBoolean();
+            server.execute(() -> { if (apertou) comecar(server, player); else soltar(server, player); });
+        });
+        ServerTickEvents.END_SERVER_TICK.register(Aneis::tick);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            usando.clear();
+            recarga.clear();
+        });
+    }
+
+    private static boolean pode(ServerPlayerEntity p) {
+        return p.isAlive() && !p.isSpectator() && p.getWorld().getRegistryKey() == World.OVERWORLD
+                && Incursao.podeEmpurrar();
+    }
+
+    private static void comecar(MinecraftServer server, ServerPlayerEntity p) {
+        if (usando.containsKey(p.getUuid()) || !pode(p)) return;
+        int falta = recarga.getOrDefault(p.getUuid(), 0) - server.getTicks();
+        if (falta > 0) {
+            p.sendMessage(Text.literal("§7Os anéis recarregam em " + (falta / 20 + 1) + " s"), true);
+            return;
+        }
+        Uso uso = new Uso();
+        uso.barra.addPlayer(p);
+        usando.put(p.getUuid(), uso);
+        som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.4f);
+    }
+
+    private static void tick(MinecraftServer server) {
+        boolean segurando = false, forte = false;
+        for (UUID id : usando.keySet().toArray(new UUID[0])) {
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            Uso uso = usando.get(id);
+            if (p == null || !pode(p) || uso.tempo >= MAXIMO) {
+                soltar(server, id, p);
+                continue;
+            }
+            uso.tempo++;
+            segurando = true;
+            forte |= uso.tempo > 60;
+            uso.barra.setPercent(1f - (float) uso.tempo / MAXIMO);
+            p.setVelocity(0, Math.min(0, p.getVelocity().y), 0);
+            p.velocityModified = true;
+            efeitos(p, uso.tempo);
+        }
+        // cada tick somado ao total é um tick a menos de aproximação; vários jogadores não acumulam
+        if (segurando && (forte || server.getTicks() % 2 == 0)) Incursao.atrasar(1);
+    }
+
+    private static void efeitos(ServerPlayerEntity p, int t) {
+        ServerWorld mundo = p.getServerWorld();
+        double frente = Math.toRadians(p.bodyYaw);
+        double giro = t * (0.3 + t / 400.0);
+        for (int lado = -1; lado <= 1; lado += 2) {
+            double bx = p.getX() + Math.cos(frente) * 0.45 * lado;
+            double bz = p.getZ() + Math.sin(frente) * 0.45 * lado;
+            for (int i = 0; i < 5; i++) { // cinco anéis em cada braço
+                for (int k = 0; k < 4; k++) {
+                    double a = giro + k * Math.PI / 2 + i;
+                    mundo.spawnParticles(OURO, bx + Math.cos(a) * 0.22, p.getY() + 0.75 + i * 0.13,
+                            bz + Math.sin(a) * 0.22, 1, 0, 0, 0, 0);
+                }
+            }
+        }
+        if (t % 2 != 0) return;
+        for (int h = 3; h < 48; h += 2) { // feixe em dupla hélice até a outra Terra
+            double a = h * 0.5 - giro;
+            double r = 0.4 + t / 200.0;
+            for (int s = -1; s <= 1; s += 2)
+                mundo.spawnParticles(CIANO, p.getX() + Math.cos(a) * r * s, p.getY() + h,
+                        p.getZ() + Math.sin(a) * r * s, 1, 0, 0, 0, 0);
+        }
+        if (t % 20 == 0) { // onda empurrando a ameaça
+            mundo.spawnParticles(ParticleTypes.SONIC_BOOM, p.getX(), p.getY() + 20, p.getZ(), 1, 0, 0, 0, 0);
+            som(p, SoundEvents.BLOCK_BEACON_AMBIENT, 0.8f + t / 200f);
+        }
+    }
+
+    private static void soltar(MinecraftServer server, ServerPlayerEntity p) {
+        soltar(server, p.getUuid(), p);
+    }
+
+    private static void soltar(MinecraftServer server, UUID id, ServerPlayerEntity p) {
+        Uso uso = usando.remove(id);
+        if (uso == null) return;
+        uso.barra.clearPlayers();
+        recarga.put(id, server.getTicks() + RECARGA);
+        if (p == null || !pode(p)) return;
+        Incursao.atrasar(uso.tempo / 2); // descarga: até 5 s extras
+        ServerWorld mundo = p.getServerWorld();
+        for (int h = 2; h < 48; h += 4)
+            mundo.spawnParticles(ParticleTypes.FLASH, p.getX(), p.getY() + h, p.getZ(), 1, 0, 0, 0, 0);
+        for (int i = 0; i < 64; i++) {
+            double a = i * Math.PI / 32;
+            mundo.spawnParticles(ParticleTypes.END_ROD, p.getX(), p.getY() + 1, p.getZ(),
+                    0, Math.cos(a), 0, Math.sin(a), 0.8);
+        }
+        som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.6f);
+    }
+
+    private static void som(ServerPlayerEntity p, net.minecraft.sound.SoundEvent som, float tom) {
+        p.getServerWorld().playSound(null, p.getX(), p.getY(), p.getZ(), som, SoundCategory.PLAYERS, 1.5f, tom);
+    }
+}
