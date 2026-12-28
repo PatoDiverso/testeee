@@ -212,6 +212,8 @@ public final class AneisPoderes {
                 double a = t * 0.5 + i * Math.PI / 5, r = 2.5 + Math.sin(t * 0.3 + i);
                 Vec3d q = c.add(Math.cos(a) * r, Math.sin(a * 2) * 0.5, Math.sin(a) * r);
                 ponto(p, q, i % 2 == 0 ? Aneis.OURO : Aneis.CIANO, 3, 0.1);
+                // Cada posição orbital recebe a silhueta quadrada do artefato.
+                if (i % 2 == 0) anel(p, q, 0.32, Aneis.OURO);
             }
             if (t % 10 == 0) {
                 for (LivingEntity e : inimigos(p, 4)) ferir(p, e, 4f * forca, 0.3);
@@ -265,8 +267,10 @@ public final class AneisPoderes {
             if (t < 100) { // o Grande Dragão sobe em espiral
                 for (int k = 0; k < 10; k++) {
                     double s = (t - 60) - k * 0.6, a = s * 0.45, r = 3 + s * 0.12;
-                    ponto(p, c.add(Math.cos(a) * r, s * 0.35, Math.sin(a) * r),
-                            k < 2 ? Aneis.OURO : Aneis.CIANO, k < 2 ? 20 : 6, k < 2 ? 0.5 : 0.2);
+                    Vec3d segmento = c.add(Math.cos(a) * r, s * 0.35, Math.sin(a) * r);
+                    ponto(p, segmento, k < 2 ? Aneis.OURO : Aneis.CIANO,
+                            k < 2 ? 20 : 6, k < 2 ? 0.5 : 0.2);
+                    if (k < 2) anel(p, segmento, 0.42, Aneis.OURO);
                 }
                 if (t == 60) som(p, SoundEvents.ENTITY_ENDER_DRAGON_GROWL, 0.8f);
                 return false;
@@ -306,11 +310,36 @@ public final class AneisPoderes {
         }
     }
 
+    /**
+     * Desenha a silhueta quadrada do Dez Anéis com partículas nos quatro lados.
+     * O formato substitui os antigos círculos durante todos os ataques, mantendo
+     * o efeito no servidor e sem depender de renderização exclusiva do cliente.
+     */
     private static void anel(ServerPlayerEntity p, Vec3d c, double raio, ParticleEffect tipo) {
-        int n = 8 + (int) (raio * 6);
-        for (int i = 0; i < n; i++) {
-            double a = i * Math.PI * 2 / n;
-            ponto(p, c.add(Math.cos(a) * raio, 0, Math.sin(a) * raio), tipo, 1, 0);
+        double r = Math.max(0.12, raio);
+        int segmentos = Math.max(3, Math.min(14, (int) Math.ceil(r * 5)));
+        for (int lado = 0; lado < 4; lado++) {
+            for (int i = 0; i <= segmentos; i++) {
+                double f = (double) i / segmentos;
+                double x;
+                double z;
+                switch (lado) {
+                    case 0 -> { x = -r + 2 * r * f; z = -r; }
+                    case 1 -> { x = r; z = -r + 2 * r * f; }
+                    case 2 -> { x = r - 2 * r * f; z = r; }
+                    default -> { x = -r; z = r - 2 * r * f; }
+                }
+                ponto(p, c.add(x, 0, z), tipo, 1, 0);
+            }
+        }
+        // Um segundo contorno discreto dá profundidade ao símbolo quadrado.
+        if (r >= 1.0) {
+            double interno = r * 0.78;
+            for (int canto = 0; canto < 4; canto++) {
+                double x = (canto == 0 || canto == 3) ? -interno : interno;
+                double z = (canto < 2) ? -interno : interno;
+                ponto(p, c.add(x, 0.035, z), tipo, 2, 0.015);
+            }
         }
     }
 
