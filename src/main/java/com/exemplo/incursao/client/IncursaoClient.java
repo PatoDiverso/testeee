@@ -47,7 +47,12 @@ public class IncursaoClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {
-                if (p == 7) Colisao.vitoria = 0;
+                if (p == 7) {
+                    Colisao.vitoria = 0;
+                    Colisao.ondeExplodiu = Math.max(0, progresso);
+                } else if (p == 3) { // sua Terra destruída (vale para quem entrou depois)
+                    if (Colisao.choque < 0) Colisao.choque = 6000;
+                } else if (p == 4) Colisao.limpar(); // restaurada
                 else if (p == 2) Colisao.choque = 0;
                 else {
                     depois = p > 1;

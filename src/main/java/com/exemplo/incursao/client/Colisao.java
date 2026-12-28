@@ -13,8 +13,15 @@ public final class Colisao {
     static int choque = -1;                 // ticks desde o impacto; -1 = não há
     static int vitoria = -1;                // ticks desde a destruição da Terra inimiga
 
+    static float ondeExplodiu; // progresso da incursão quando a inimiga foi destruída
+
+    /** Opacidade dos destroços: apaga nos últimos 150 ticks antes de \"fim\". */
+    static float some(float t, float fim) {
+        return Math.max(0, Math.min(1, (fim - t) / 150));
+    }
+
     static void tick() {
-        if (choque >= 0 && ++choque > 6000) choque = -1;
+        if (choque >= 0 && choque < 6000) choque++; // a sua Terra continua destruída até limpar()
         if (vitoria >= 0 && ++vitoria > 600) vitoria = -1;
     }
 
@@ -37,7 +44,7 @@ public final class Colisao {
      * Um planeta (centro c, meia aresta r, visto da origem) se desfazendo há t ticks.
      * A quebra é uma onda: começa no lado do impacto e varre o cubo até o outro.
      */
-    static void estilhacos(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t, int tipo, Vector3f impacto) {
+    static void estilhacos(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t, int tipo, Vector3f impacto, float opac) {
         List<float[]> pedacos = new ArrayList<>();
         float passo = 2 * r / N;
         Vector3f dir = new Vector3f(impacto).normalize();
@@ -102,7 +109,7 @@ public final class Colisao {
         // sem teste de profundidade: os mais distantes primeiro
         pedacos.sort((a, d) -> Float.compare(d[0] * d[0] + d[1] * d[1] + d[2] * d[2], a[0] * a[0] + a[1] * a[1] + a[2] * a[2]));
         for (float[] q : pedacos)
-            bloco(b, m, new Vector3f(q[0], q[1], q[2]), q[3], q[5], (int) q[4], q[6]);
+            bloco(b, m, new Vector3f(q[0], q[1], q[2]), q[3], q[5], (int) q[4], q[6] * opac);
         // explosões menores estourando no meio dos destroços
         for (int i = 0; i < 16; i++) {
             int id = i * 101 + tipo * 1009;
@@ -110,7 +117,7 @@ public final class Colisao {
             if (idade < 0 || idade > 28) continue;
             Vector3f d = new Vector3f(sorte(id + 1) - 0.5f, sorte(id + 2) - 0.5f, sorte(id + 3) - 0.5f)
                     .normalize().mul(r * (0.8f + Math.min(t, 600) / 150f)).add(c);
-            clarao(b, m, d, r * (0.1f + idade / 100), 1 - idade / 28);
+            clarao(b, m, d, r * (0.1f + idade / 100), (1 - idade / 28) * opac);
         }
     }
 

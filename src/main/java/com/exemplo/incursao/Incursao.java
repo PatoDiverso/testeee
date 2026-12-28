@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.UUID;
 
 public final class Incursao {
-    private static boolean ativa;
+    private static boolean ativa, destruida;
     private static int tempo, total, depois;
     private static boolean empurrando;
     private static int empurrao;
@@ -46,6 +46,7 @@ public final class Incursao {
         if (depois > 0) encerrar(server);
         ServerPlayerEntity alvo = mundo.getPlayers().get(mundo.random.nextInt(mundo.getPlayers().size()));
 
+        restaurar(server);
         nucleo = null;
         ativa = true;
         mundo.setWeather(0, segundos * 20, true, false);
@@ -65,6 +66,7 @@ public final class Incursao {
         ServerWorld mundo = server.getOverworld();
         Random random = mundo.random;
         Missao.tick(server);
+        if (destruida && server.getTicks() % 20 == 0) semTerra(server);
 
         if (!ativa && depois > 0) {
             depoisDoFim(server, mundo);
@@ -204,6 +206,29 @@ public final class Incursao {
         }
     }
 
+    static boolean destruida() { return destruida; }
+
+    public static void restaurar(MinecraftServer server) {
+        if (!destruida) return;
+        destruida = false;
+        enviarSync(server, 4f);
+    }
+
+    /** Não existe mais Overworld: quem aparecer lá (renascer, portal, login) volta ao espaço. */
+    private static void semTerra(MinecraftServer server) {
+        enviarSync(server, 3f);
+        for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers()))
+            NaveVoadora.transferir(p, server.getWorld(Cosmos.ESPACO), new Vec3d(1.5, 100, 0.5));
+    }
+
+    private static void enviarSync(MinecraftServer server, float valor) {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeFloat(valor);
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);
+        }
+    }
+
     static boolean podeEmpurrar() {
         return ativa && !empurrando && tempo < total;
     }
@@ -269,21 +294,22 @@ public final class Incursao {
         }
         Ruina.nivel(server, 4);
         ativa = false;
+        destruida = true;
         if (nucleo != null) mundo.setBlockState(nucleo, blocoOriginal);
         barra.clearPlayers();
         depois = 6000;
         mundo.setWeather(6000, 0, false, false);
-        avisar(server, "§7Depois do fim. §8(5 minutos; /incursao parar encerra; a destruição fica)");
+        avisar(server, "§7Depois do fim. §8(5 minutos; a Terra só volta com /incursao parar)");
     }
 
     private static void depoisDoFim(MinecraftServer server, ServerWorld mundo) {
-        if (mundo.getPlayers().isEmpty()) return;
+        if (server.getPlayerManager().getPlayerList().isEmpty()) return;
         depois--;
         if (depois == 0) {
             depois = 1;
             encerrar(server);
             Missao.resgatar(server);
-            avisar(server, "§fA primeira manhã. Alguma coisa ainda cresce.");
+            avisar(server, "§fSó o vazio ficou. §7/incursao parar restaura a sua Terra.");
             return;
         }
         if (depois % 10 == 0) {

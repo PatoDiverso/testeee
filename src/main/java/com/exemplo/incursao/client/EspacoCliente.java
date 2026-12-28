@@ -152,7 +152,8 @@ final class EspacoCliente {
                     boolean minha = pos != inimiga;
                     Vec3d r2 = pos.subtract(cam), lado = (minha ? inimiga : Cosmos.CASA.pos()).subtract(pos);
                     Colisao.estilhacos(b, m, new Vector3f((float) r2.x, (float) r2.y, (float) r2.z).mul(k),
-                            300 * k, t, minha ? 0 : 1, new Vector3f((float) lado.x, (float) lado.y, (float) lado.z));
+                            300 * k, t, minha ? 0 : 1, new Vector3f((float) lado.x, (float) lado.y, (float) lado.z),
+                            Colisao.some(choque + tick, 6000));
                 }
                 Colisao.explosao(b, m, o, 330 * k, t);
             } else if (choque > 40) { // raios entre as Terras e o contato começando a queimar
@@ -165,10 +166,10 @@ final class EspacoCliente {
                 Colisao.clarao(b, m, o, 110 * k * (choque - 70) / 70, (choque - 70) / 70f);
             }
         } else if (vitoria >= 0) {
-            Vec3d rel = Cosmos.outra(1).pos().subtract(cam);
+            Vec3d rel = Cosmos.outra(Colisao.ondeExplodiu).pos().subtract(cam); // onde ela estava
             float k = (float) Math.min(1, 90 / rel.length());
             Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
-            Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0));
+            Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
             Colisao.explosao(b, m, o, 330 * k, vitoria + tick);
         }
         tess.draw();
@@ -290,6 +291,7 @@ final class EspacoCliente {
         float prog = IncursaoClient.progresso;
         List<Cosmos.Corpo> marcas = new ArrayList<>(List.of(Cosmos.corpos(prog, mc.world.getTime() + delta)));
         Feixe.encolher(marcas);
+        if (Colisao.choque >= Colisao.QUEBRA) marcas.removeIf(c -> c.tipo() == 0);
         for (Cosmos.Corpo c : marcas) {
             Vec3d rel = c.pos().subtract(cam.getPos());
             Vector3f p = new Quaternionf(cam.getRotation()).conjugate()

@@ -62,6 +62,7 @@ public class IncursaoMod implements ModInitializer {
                 .then(literal("parar").executes(c -> {
                     Incursao.encerrar(c.getSource().getServer());
                     Missao.resgatar(c.getSource().getServer());
+                    Incursao.restaurar(c.getSource().getServer());
                     c.getSource().sendFeedback(() -> Text.literal("Incursão cancelada."), true);
                     return 1;
                 }))));

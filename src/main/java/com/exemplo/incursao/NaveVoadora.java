@@ -181,7 +181,7 @@ public class NaveVoadora extends Entity {
             return;
         }
         for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.outra(Incursao.progressoAtual())}) {
-            if (c.tipo() == 1 && !Missao.aberta()) continue;
+            if (c.tipo() == 1 && !Missao.aberta() || c.tipo() == 0 && Incursao.destruida()) continue;
             if (Cosmos.distanciaCubo(getPos(), c) > c.raio() + 40) continue;
             boolean la = c.tipo() == 1;
             ServerWorld mundo = la ? s.getWorld(Missao.OUTRA) : s.getOverworld();

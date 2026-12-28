@@ -58,13 +58,14 @@ final class TerraNoCeu {
         if (!explodiu && Colisao.choque < Colisao.QUEBRA) Aura.fora(b, m, centro, cantos, aura, forca);
         float quebra = Colisao.choque - Colisao.QUEBRA + ctx.tickDelta();
         if (explodiu) {
-            Colisao.estilhacos(b, m, ultimo, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0));
+            Colisao.estilhacos(b, m, ultimo, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0),
+                    Colisao.some(Colisao.vitoria + ctx.tickDelta(), 600));
             Colisao.explosao(b, m, new Vector3f(ultimo).mul(0.9f), ultimoRaio * 0.5f, Colisao.vitoria + ctx.tickDelta());
         } else if (Colisao.choque >= 0 && quebra >= 0) {
             // o céu se parte em blocos que despencam
             if (quebra < 420) {
                 // mais lento no céu, e a quebra começa por baixo, no lado que toca o mundo
-                Colisao.estilhacos(b, m, centro, raio * 0.8f, quebra * 0.6f, 1, new Vector3f(0, -1, 0));
+                Colisao.estilhacos(b, m, centro, raio * 0.8f, quebra * 0.6f, 1, new Vector3f(0, -1, 0), Colisao.some(quebra, 420));
                 Colisao.explosao(b, m, new Vector3f(centro).mul(0.12f), 4, quebra);
             }
         } else {
