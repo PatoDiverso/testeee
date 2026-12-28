@@ -16,6 +16,9 @@ final class TerraNoCeu {
     private static final Vector3f ultimo = new Vector3f(0, 65, -76);
     private static float ultimoRaio = 30;
 
+    /** Onde a outra Terra foi desenhada no último quadro. */
+    static Vector3f centro() { return new Vector3f(ultimo); }
+
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         boolean explodiu = !minha && Colisao.vitoria >= 0; // a inimiga foi destruída
         if (progresso < 0) suave = 0;
@@ -31,6 +34,11 @@ final class TerraNoCeu {
         float raio = 8 + 46 * suave; // a distância é a mesma vista de qualquer um dos lados
         raio += (106 - raio) * fim;
         if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
+        float e = Feixe.empurrao(); // empurrada: desce atrás do horizonte e encolhe
+        if (e > 0) {
+            centro.lerp(new Vector3f(0, -25, -97), e).normalize().mul(100);
+            raio *= 1 - 0.85f * e;
+        }
         if (fim > 0) centro.x += (float) Math.sin(t * 2.1f) * 0.6f * fim; // o céu treme
 
         RenderSystem.setShader(GameRenderer::getPositionColorProgram);

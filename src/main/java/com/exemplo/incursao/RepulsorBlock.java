@@ -43,7 +43,7 @@ final class RepulsorBlock extends Block {
     @Override
     public BlockState getPlacementState(ItemPlacementContext ctx) {
         World w = ctx.getWorld();
-        if (w.getRegistryKey() != World.OVERWORLD && w.getRegistryKey() != Missao.OUTRA) return null;
+        if (w.getRegistryKey() != World.OVERWORLD) return null;
         for (int i = 0; i < 8; i++) {
             BlockPos q = parte(ctx.getBlockPos(), i);
             if (w.isOutOfHeightLimit(q) || !w.getBlockState(q).canReplace(ctx)) return null;

@@ -32,6 +32,8 @@ public final class Incursao {
     private static boolean ativa;
     private static int tempo, total, depois;
     private static boolean empurrando;
+    private static int empurrao;
+    private static final int EMPURRAO = 400; // 20 s até sumir no horizonte
     private static BlockPos nucleo;
     private static BlockState blocoOriginal;
     private static final List<UUID> invasores = new ArrayList<>();
@@ -78,10 +80,11 @@ public final class Incursao {
         ServerWorld la = server.getWorld(Missao.OUTRA);
         if (server.getPlayerManager().getPlayerList().isEmpty()) return; // pausa só sem ninguém no servidor
 
-        if (empurrando) { // as Terras se afastam em ~10 s
-            tempo = Math.max(0, tempo - Math.max(1, total / 200));
-            sincronizar(server, (float) tempo / total);
-            if (tempo == 0) {
+        if (empurrando) {
+            empurrao++;
+            if (Paz.bloco() != null) feixe(server, Paz.bloco(), (float) empurrao / EMPURRAO);
+            if (empurrao % 10 == 0) sincronizar(server, (float) tempo / total);
+            if (empurrao >= EMPURRAO) {
                 avisar(server, "§a§lAs duas Terras se afastaram. Ninguém precisou morrer.");
                 encerrar(server);
             }
@@ -201,9 +204,24 @@ public final class Incursao {
         }
     }
 
+    static boolean podeEmpurrar() {
+        return ativa && !empurrando && tempo < total;
+    }
+
+    /** Manda o cliente desenhar o raio; sem pacote por 1 s, ele some sozinho. */
+    static void feixe(MinecraftServer server, BlockPos pos, float empurrao) {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeBlockPos(pos);
+            buf.writeFloat(empurrao);
+            ServerPlayNetworking.send(p, IncursaoMod.FEIXE, buf);
+        }
+    }
+
     static boolean empurrar(MinecraftServer server) {
-        if (!ativa || empurrando || tempo >= total) return false;
+        if (!podeEmpurrar()) return false;
         empurrando = true;
+        empurrao = 0;
         avisar(server, "§bO Repulsor acorda. A outra Terra começa a recuar.");
         return true;
     }

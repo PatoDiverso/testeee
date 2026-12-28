@@ -80,7 +80,7 @@ public class Invasor extends HostileEntity {
     private static void responder(ServerPlayerEntity p, String texto) {
         Invasor perto = null;
         for (Invasor i : p.getServerWorld().getEntitiesByClass(Invasor.class,
-                p.getBoundingBox().expand(32), Invasor::isAlive))
+                p.getBoundingBox().expand(32), i2 -> i2.isAlive() && !i2.isAiDisabled()))
             if (perto == null || i.squaredDistanceTo(p) < perto.squaredDistanceTo(p)) perto = i;
         if (perto == null) return;
         String limpo = " " + texto.replaceAll("[^\\p{L}0-9]+", " ") + " ";
@@ -140,6 +140,22 @@ public class Invasor extends HostileEntity {
 
     private boolean chefe() {
         return getMaxHealth() > 100;
+    }
+
+    /** Emissário traído vira um invasor de verdade. */
+    void enfurecer() {
+        setAiDisabled(false);
+        setInvulnerable(false);
+        jaSeRendeu = true; // este não desiste
+        equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        setEquipmentDropChance(EquipmentSlot.MAINHAND, 0f);
+        setCustomName(Text.literal("§cEmissário traído"));
+    }
+
+    /** Emissários parados não somem no modo pacífico. */
+    @Override
+    protected boolean isDisallowedInPeaceful() {
+        return !isAiDisabled();
     }
 
     @Override

@@ -9,7 +9,9 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnReason;
-import net.minecraft.entity.passive.VillagerEntity;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.item.ItemStack;
@@ -29,10 +31,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Final de paz: três emissários negociam e entregam o Repulsor de Mundos. */
+/** Final de paz: três emissários negociam e entregam o Repulsor de Mundos (30% de funcionar). */
 final class Paz {
     private static final Block BLOCO = new RepulsorBlock();
-    private static final Item REPULSOR = new BlockItem(BLOCO, new Item.Settings().maxCount(2));
+    private static final Item REPULSOR = new BlockItem(BLOCO, new Item.Settings().maxCount(1));
     private static final String[] NOMES = {"Emissária Ana", "Emissário Bento", "Emissária Clara"};
     private static final Item[] PEDE = {Items.BREAD, Items.IRON_INGOT, Items.REDSTONE};
     private static final int[] QUANTO = {8, 16, 16};
@@ -45,9 +47,11 @@ final class Paz {
 
     private static final List<UUID> emissarios = new ArrayList<>();
     private static int pagos;
-    private static BlockPos blocoAqui, blocoLa;
-    private static boolean hostis, respondeu, desistiram;
-    private static int espera;
+    private static BlockPos blocoAqui;
+    private static boolean hostis, respondeu, desistiram, falhou;
+    private static int espera, disparo;
+    private static final int CARGA = 100; // 5 s de raio antes do resultado
+    private static final float CHANCE = 0.3f;
     private static final int PACIENCIA = 600; // 30 s para responder
 
     /** Enquanto for falso, ninguém da outra Terra ataca. */
@@ -63,7 +67,7 @@ final class Paz {
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
             if (world.isClient || !(player instanceof ServerPlayerEntity p)) return ActionResult.PASS;
             int i = emissarios.indexOf(entity.getUuid());
-            if (i < 0) return ActionResult.PASS;
+            if (i < 0 || falhou) return ActionResult.PASS;
             if (hand == Hand.MAIN_HAND && Incursao.progressoAtual() >= 0) negociar(p, i);
             return ActionResult.SUCCESS; // não abre a troca de aldeão
         });
@@ -71,24 +75,52 @@ final class Paz {
     }
 
     static void plantado(World w, BlockPos pos) {
-        if (w.getRegistryKey() == World.OVERWORLD) blocoAqui = pos.toImmutable();
-        else blocoLa = pos.toImmutable();
+        blocoAqui = pos.toImmutable();
     }
 
     static void removido(World w, BlockPos pos) {
         if (w.getRegistryKey() == World.OVERWORLD && pos.equals(blocoAqui)) blocoAqui = null;
-        if (w.getRegistryKey() == Missao.OUTRA && pos.equals(blocoLa)) blocoLa = null;
     }
 
-    /** Botão direito em qualquer um dos dois: só liga com um plantado em cada Terra. */
+    static BlockPos bloco() { return blocoAqui; }
+
+    /** Botão direito no Repulsor: começa o disparo. */
     static void ativar(MinecraftServer server, PlayerEntity p) {
-        if (desistiram)
+        if (desistiram || falhou)
             p.sendMessage(Text.literal("§7Eles desistiram do plano."), true);
-        else if (blocoAqui == null || blocoLa == null)
-            p.sendMessage(Text.literal("§7Plante um Repulsor em cada Terra. Falta o da "
-                    + (blocoAqui == null ? "sua Terra." : "outra Terra.")), true);
-        else if (!Incursao.empurrar(server))
-            p.sendMessage(Text.literal("§7O Repulsor não responde agora."), true);
+        else if (blocoAqui == null)
+            p.sendMessage(Text.literal("§7Plante o Repulsor na sua Terra."), true);
+        else if (disparo == 0) {
+            if (!Incursao.podeEmpurrar()) {
+                p.sendMessage(Text.literal("§7O Repulsor não responde agora."), true);
+                return;
+            }
+            disparo = 1;
+            server.getOverworld().playSound(null, blocoAqui, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 4f, 0.6f);
+            Incursao.avisar(server, "§bO Repulsor mira a outra Terra...");
+        }
+    }
+
+    private static void disparar(ServerWorld mundo) {
+        if (blocoAqui == null) { // quebraram no meio da carga
+            disparo = 0;
+            return;
+        }
+        Incursao.feixe(mundo.getServer(), blocoAqui, 0f);
+        if (++disparo <= CARGA) return;
+        disparo = 0;
+        if (mundo.random.nextFloat() < CHANCE) {
+            Incursao.empurrar(mundo.getServer());
+            return;
+        }
+        falhou = hostis = true;
+        BlockPos pos = blocoAqui;
+        mundo.removeBlock(pos, false); // antes da explosão: o bloco é à prova dela
+        mundo.createExplosion(null, pos.getX() + 1, pos.getY() + 1, pos.getZ() + 1, 4f,
+                mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR)
+                        ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
+        Incursao.avisar(mundo.getServer(), "§cO Repulsor explodiu. Os emissários acham que foi traição!");
+        for (ServerPlayerEntity p : mundo.getPlayers()) Incursao.invadir(mundo, p);
     }
 
     private static void negociar(ServerPlayerEntity p, int i) {
@@ -101,14 +133,15 @@ final class Paz {
             }
             mao.decrement(QUANTO[i]);
             pagos |= 1 << i;
-            falar(p, i, pagos == TODOS ? "Está feito. São dois Repulsores: plante um em cada Terra e ligue."
+            falar(p, i, pagos == TODOS ? "Está feito. Plante o Repulsor na sua Terra e ligue. Pode não funcionar."
                     : "Aceito. Agora convença os outros.");
         } else if (pagos != TODOS) {
             falar(p, i, "Já tenho a sua palavra. Fale com os outros.");
             return;
         }
         // quem perdeu o item recebe outro
-        if (pagos == TODOS && !p.getInventory().contains(new ItemStack(REPULSOR))) p.giveItemStack(new ItemStack(REPULSOR, 2));
+        if (pagos == TODOS && blocoAqui == null && !p.getInventory().contains(new ItemStack(REPULSOR)))
+            p.giveItemStack(new ItemStack(REPULSOR));
     }
 
     private static void falar(ServerPlayerEntity p, int i, String texto) {
@@ -118,12 +151,23 @@ final class Paz {
     /** Aos 10% da contagem (3 min de 30) os três chegam; espera haver alguém no Overworld. */
     static void tick(ServerWorld mundo, int tempo, int total) {
         if (desistiram) return;
+        if (disparo > 0) {
+            disparar(mundo);
+            return;
+        }
         // faltando 1/6 (5 min de 30) com alguém no Overworld, eles desistem e plantam a bomba
         if (tempo >= total - total / 6 && !mundo.getPlayers().isEmpty()) {
             desistiram = hostis = true;
-            tirar(mundo);
-            Incursao.avisar(mundo.getServer(), "§cOs emissários desistiram do plano. Agora é vocês ou eles.");
+            if (!falhou) { // depois da falha os emissários continuam lutando
+                tirar(mundo);
+                Incursao.avisar(mundo.getServer(), "§cOs emissários desistiram do plano. Agora é vocês ou eles.");
+            }
             Incursao.plantarBomba(mundo.getServer(), mundo.getPlayers().get(0));
+            return;
+        }
+        if (falhou) { // também pega os que estavam em chunk descarregado
+            for (UUID id : emissarios)
+                if (mundo.getEntity(id) instanceof Invasor v && v.isAiDisabled()) v.enfurecer();
             return;
         }
         if (!emissarios.isEmpty()) {
@@ -138,8 +182,10 @@ final class Paz {
         BlockPos centro = mundo.getPlayers().get(0).getBlockPos();
         BlockPos base = Incursao.posicaoPerto(mundo, centro, 6, 10);
         for (int i = 0; i < NOMES.length; i++) {
-            VillagerEntity v = EntityType.VILLAGER.spawn(mundo, Incursao.posicaoPerto(mundo, base, 1, 3), SpawnReason.EVENT);
+            Invasor v = Invasor.TIPO.spawn(mundo, Incursao.posicaoPerto(mundo, base, 1, 3), SpawnReason.EVENT);
             if (v == null) continue;
+            v.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            v.equipStack(EquipmentSlot.HEAD, ItemStack.EMPTY);
             v.setCustomName(Text.literal("§b" + NOMES[i]));
             v.setCustomNameVisible(true);
             v.setAiDisabled(true);
@@ -154,8 +200,8 @@ final class Paz {
 
     static void encerrar(ServerWorld mundo) {
         tirar(mundo);
-        hostis = respondeu = desistiram = false;
-        espera = 0;
+        hostis = respondeu = desistiram = falhou = false;
+        espera = disparo = 0;
     }
 
     /** Remove os emissários e os Repulsores plantados. */
@@ -166,9 +212,7 @@ final class Paz {
         }
         emissarios.clear();
         pagos = 0;
-        BlockPos aqui = blocoAqui, la = blocoLa;
-        if (aqui != null) mundo.removeBlock(aqui, false);
-        if (la != null) mundo.getServer().getWorld(Missao.OUTRA).removeBlock(la, false);
-        blocoAqui = blocoLa = null;
+        if (blocoAqui != null) mundo.removeBlock(blocoAqui, false);
+        blocoAqui = null;
     }
 }

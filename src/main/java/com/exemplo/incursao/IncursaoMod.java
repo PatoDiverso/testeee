@@ -18,6 +18,8 @@ import static net.minecraft.server.command.CommandManager.literal;
 public class IncursaoMod implements ModInitializer {
     public static final Identifier SYNC = new Identifier("incursao", "sync");
 
+    public static final Identifier FEIXE = new Identifier("incursao", "feixe");
+
     public static final GameRules.Key<GameRules.BooleanRule> DESTRUIR = GameRuleRegistry.register(
             "incursaoDestroiMundo", GameRules.Category.MISC, GameRuleFactory.createBooleanRule(true));
     public static final GameRules.Key<GameRules.BooleanRule> ALEATORIA = GameRuleRegistry.register(
