@@ -33,19 +33,39 @@ import java.util.*;
 public final class Missao {
     public static final RegistryKey<World> OUTRA =
             RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "outra_terra"));
-    private static BlockPos naveAqui, naveLa, minhaBomba;
-    private static boolean aberta, plantada;
+    private static BlockPos naveAqui;
+    private static boolean aberta;
+    // cada Terra inimiga é uma região da mesma dimensão, a DISTANCIA blocos da anterior
+    private static final int DISTANCIA = 20000;
+    private static int preparadas; // um bit por região já arruinada
+    private static final List<BlockPos> bombas = new ArrayList<>(); // no máximo uma por Terra
     private static int relogio, travaControle;
     private static final List<UUID> guardas = new ArrayList<>();
 
     private static final ArrayDeque<BlockPos> ruinas = new ArrayDeque<>();
 
-    private static void preparar(ServerWorld la) {
-        BlockPos base = pousoEmCasa(la.getServer()); // usa o spawn se não houver nave
-        la.getChunk(base);
-        naveLa = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, base);
-        for (int i = 0; i < 35; i++) cratera(la, naveLa);
-        prepararRuinas(naveLa);
+    /** Número da Terra (0 = a principal) onde fica a posição. */
+    static int regiao(MinecraftServer server, BlockPos pos) {
+        return Math.max(0, Math.round((pos.getX() - pousoEmCasa(server).getX()) / (float) DISTANCIA));
+    }
+
+    /** Ponto de chegada da Terra i. */
+    private static BlockPos base(ServerWorld la, int i) {
+        BlockPos b = pousoEmCasa(la.getServer()).add(i * DISTANCIA, 0, 0); // usa o spawn se não houver nave
+        la.getChunk(b);
+        return la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, b);
+    }
+
+    private static void preparar(ServerWorld la, int i) {
+        if ((preparadas & 1 << i) != 0) return;
+        preparadas |= 1 << i;
+        BlockPos centro = base(la, i);
+        for (int n = 0; n < 35; n++) cratera(la, centro);
+        prepararRuinas(centro);
+    }
+
+    private static boolean temBomba(MinecraftServer server, int i) {
+        return bombas.stream().anyMatch(b -> regiao(server, b) == i);
     }
 
     private static void cratera(ServerWorld la, BlockPos centro) {
@@ -90,7 +110,7 @@ public final class Missao {
     static void iniciar(MinecraftServer server, ServerPlayerEntity alvo) {
         ServerWorld aqui = server.getOverworld();
         aberta = true;
-        plantada = false;
+        bombas.clear();
         Incursao.avisar(server, "§eCrie a bomba e o kit da nave. Use o kit no chão para construí-la.");
     }
 
@@ -111,22 +131,26 @@ public final class Missao {
                 return ActionResult.FAIL;
             }
             if (!bomba) return ActionResult.PASS;
-            if (!aberta || !la || plantada) {
-                p.sendMessage(Text.literal("§7A bomba só pode ser plantada na outra Terra."), true);
+            int terra = la ? regiao(p.server, pos) : 0;
+            if (!aberta || !la || terra >= Incursao.terras() - 1 || Incursao.destruida(terra)) {
+                p.sendMessage(Text.literal("§7A bomba só pode ser plantada em outra Terra."), true);
+            } else if (temBomba(p.server, terra)) {
+                p.sendMessage(Text.literal("§7Esta Terra já tem uma bomba."), true);
             } else {
-                if (naveLa == null) preparar(p.getServerWorld());
-                if (pos.getSquaredDistance(naveLa) < 40 * 40) {
-                    p.sendMessage(Text.literal("§7Muito perto da nave. Afaste-se pelo menos 40 blocos."), true);
+                preparar(p.getServerWorld(), terra);
+                if (pos.getSquaredDistance(base(p.getServerWorld(), terra)) < 40 * 40) {
+                    p.sendMessage(Text.literal("§7Muito perto da chegada. Afaste-se pelo menos 40 blocos."), true);
                 } else if (world.getBlockState(pos.offset(hit.getSide())).isReplaceable()) {
-                    minhaBomba = pos.offset(hit.getSide());
-                    world.setBlockState(minhaBomba, Blocks.TNT.getDefaultState());
+                    BlockPos onde = pos.offset(hit.getSide());
+                    world.setBlockState(onde, Blocks.TNT.getDefaultState());
+                    bombas.add(onde);
                     item.decrement(1);
-                    plantada = true;
                     travaControle = p.server.getTicks() + 40; // 2 s para armar: impede detonar no mesmo clique
                     p.getItemCooldownManager().set(IncursaoMod.CONTROLE_BOMBA, 40);
-                    p.giveItemStack(new ItemStack(IncursaoMod.CONTROLE_BOMBA));
+                    if (!p.getInventory().contains(new ItemStack(IncursaoMod.CONTROLE_BOMBA)))
+                        p.giveItemStack(new ItemStack(IncursaoMod.CONTROLE_BOMBA));
                     Paz.quebrarTregua();
-                    Incursao.avisar(p.server, "§a§lBomba plantada! §eAtive com o §bControle Remoto §edaqui, do Espaço ou da sua Terra.");
+                    Incursao.avisar(p.server, "§a§lBomba plantada! §eO §bControle Remoto §edestrói as Terras com bomba.");
                 }
             }
             p.playerScreenHandler.syncState();
@@ -147,39 +171,40 @@ public final class Missao {
                 p.sendMessage(Text.literal("§7Não há incursão ativa para detonar."), true);
                 return TypedActionResult.fail(item);
             }
-            if (!plantada) {
-                p.sendMessage(Text.literal("§7Plante a bomba na outra Terra primeiro."), true);
+            if (bombas.isEmpty()) {
+                p.sendMessage(Text.literal("§7Plante a bomba em outra Terra primeiro."), true);
                 return TypedActionResult.fail(item);
             }
             if (p.server.getTicks() < travaControle) {
                 return TypedActionResult.pass(item);
             }
             ServerWorld la = p.server.getWorld(OUTRA);
-            if (la != null && minhaBomba != null && la.isChunkLoaded(minhaBomba)) {
-                la.setBlockState(minhaBomba, Blocks.AIR.getDefaultState());
-                la.createExplosion(null, minhaBomba.getX() + 0.5, minhaBomba.getY() + 0.5, minhaBomba.getZ() + 0.5,
-                        8f, World.ExplosionSourceType.TNT);
-            }
+            for (BlockPos b : bombas)
+                if (la != null && la.isChunkLoaded(b)) {
+                    la.setBlockState(b, Blocks.AIR.getDefaultState());
+                    la.createExplosion(null, b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5, 8f, World.ExplosionSourceType.TNT);
+                }
             item.decrement(1);
-            plantada = false;
-            minhaBomba = null;
-            Multiverso.terminou(Multiverso.DESTRUIU);
-            Incursao.avisar(p.server, "§8Lia, Tomé e Rosa moravam lá.");
-            Incursao.detonarOutraTerra(p.server);
+            Set<Integer> alvos = new HashSet<>();
+            for (BlockPos b : bombas) alvos.add(regiao(p.server, b));
+            bombas.clear();
+            Incursao.avisar(p.server, "§a§lDETONAÇÃO REMOTA!");
+            Incursao.destruirTerras(p.server, alvos);
             return TypedActionResult.success(item);
         });
     }
 
     static boolean aberta() { return aberta; }
 
-    static BlockPos chegarNaOutra(ServerPlayerEntity p) {
+    static BlockPos chegarNaOutra(ServerPlayerEntity p, int terra) {
         ServerWorld la = p.server.getWorld(OUTRA);
-        if (naveLa == null) preparar(la);
+        preparar(la, terra);
         while (!ruinas.isEmpty()) arruinar(la);
-        Multiverso.montarVila(la, naveLa);
+        BlockPos chegada = base(la, terra);
+        if (terra == 0) Multiverso.montarVila(la, chegada);
         guardar(la, p);
         p.addCommandTag("incursao_foi_la");
-        return naveLa;
+        return chegada;
     }
 
     static BlockPos pousoEmCasa(MinecraftServer server) {
@@ -187,7 +212,7 @@ public final class Missao {
     }
 
     static void voltouParaCasa(ServerPlayerEntity p) {
-        if (p.removeScoreboardTag("incursao_foi_la") && plantada && aberta) Incursao.plantarBomba(p.server, p);
+        if (p.removeScoreboardTag("incursao_foi_la") && !bombas.isEmpty() && aberta) Incursao.plantarBomba(p.server, p);
     }
 
     static void tick(MinecraftServer server) {
@@ -206,12 +231,14 @@ public final class Missao {
 
     /** Um overworld em ruínas: grama morta, árvores peladas, crateras e fogo. */
     private static void inferno(ServerWorld la, ServerPlayerEntity p) {
-        if (naveLa == null) preparar(la);
+        int terra = regiao(la.getServer(), p.getBlockPos());
+        preparar(la, terra);
+        BlockPos chegada = base(la, terra);
         for (int i = 0; i < 300; i++) {
             BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-48, 48), 0, la.random.nextBetween(-48, 48));
             if (!la.isChunkLoaded(ar)) continue;
             BlockPos chao = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ar).down();
-            if (chao.getSquaredDistance(naveLa) < 64) continue;
+            if (chao.getSquaredDistance(chegada) < 64) continue;
             BlockState s = la.getBlockState(chao);
             if (s.isIn(net.minecraft.registry.tag.BlockTags.LEAVES))
                 la.setBlockState(chao, Blocks.AIR.getDefaultState(), 18);
@@ -228,7 +255,7 @@ public final class Missao {
             p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.WEATHER, 0.7f, 0.5f);
         if (relogio % 80 == 0) {
             BlockPos c = Incursao.posicaoPerto(la, p.getBlockPos(), 16, 64);
-            if (c.getSquaredDistance(naveLa) > 200 && Multiverso.longeDaVila(c))
+            if (c.getSquaredDistance(chegada) > 200 && Multiverso.longeDaVila(c))
                 la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, World.ExplosionSourceType.TNT);
         }
     }
@@ -286,10 +313,11 @@ public final class Missao {
         ServerWorld la = server.getWorld(OUTRA);
         if (la != null) {
             Multiverso.desmontarVila(la);
-            if (minhaBomba != null) la.setBlockState(minhaBomba, Blocks.AIR.getDefaultState());
+            for (BlockPos b : bombas) la.setBlockState(b, Blocks.AIR.getDefaultState());
         }
-        naveAqui = naveLa = minhaBomba = null;
-        plantada = false;
+        naveAqui = null;
+        bombas.clear();
+        preparadas = 0;
         travaControle = 0;
     }
 }

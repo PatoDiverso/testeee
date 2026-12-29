@@ -39,9 +39,12 @@ final class TerraNoCeu {
         Vector3f centro = new Vector3f(0, elev, prof).normalize().mul(100);
         float raio = 8 + 44 * suave; // a distância é a mesma vista de qualquer um dos lados
         raio += (78 - raio) * fim;
-        if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
+        // uma volta completa dividida entre as inimigas; com muitas, cada uma fica menor para caber no céu
+        // sem incursão (ou na explosão) só existe a principal
+        int inimigas = !explodiu && IncursaoClient.progresso < 0 ? 1 : IncursaoClient.terras - 1;
+        if (explodiu && Feixe.atacou) inimigas = Math.min(2, inimigas); // as outras já caíram na guerra
+        raio *= Math.min(1, 3f / Math.max(1, IncursaoClient.terras - 1));
         float e = Feixe.empurrao(); // empurrada: encolhe no mesmo lugar até sumir
-        raio *= Math.max(0.001f, 1 - e);
         if (fim > 0 || avancoChoque > 0) {
             float amp = 0.55f * fim + 0.85f * avancoChoque;
             centro.x += (float) Math.sin(t * 2.1f) * amp;
@@ -58,50 +61,30 @@ final class TerraNoCeu {
         BufferBuilder b = tess.getBuffer();
         b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
 
-        // a face do planeta vai se alinhando, virada para baixo
-        float giro = (float) Math.IEEEremainder(t * 0.0006f, Math.PI * 2) * (1 - fim);
-        // a nossa Terra brilha azul; a inimiga, vermelha e cada vez mais forte
-        int aura = minha ? 0x3FA0FF : 0xFF2A1A;
-        float forca = minha ? 0.7f : Math.min(1, 0.15f + suave) * (0.92f + 0.08f * (float) Math.sin(t * 0.15f));
-        verm = minha ? 0 : 0.5f * suave;
-        Vector3f[] cantos = Aura.cantos(centro, raio * 0.8f, giro, 0.45f * (1 - fim), 0.35f * (1 - fim));
-        if (!explodiu && Colisao.choque < Colisao.QUEBRA) Aura.fora(b, m, centro, cantos, aura, forca);
-        float quebra = Colisao.choque - Colisao.QUEBRA + ctx.tickDelta();
-        if (explodiu) {
-            Colisao.estilhacos(b, m, ultimo, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0),
-                    Colisao.some(Colisao.vitoria + ctx.tickDelta(), 600));
-            Colisao.explosao(b, m, new Vector3f(ultimo).mul(0.88f), ultimoRaio * 0.58f, Colisao.vitoria + ctx.tickDelta());
-            luaSeParte(b, m, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 600);
-        } else if (Colisao.choque >= 0 && quebra >= 0) {
-            // o céu se parte em blocos no local real da colisão (sem estourar dentro da câmera)
-            if (quebra < 420) {
-                Vector3f pontoImpacto = new Vector3f(centro).mul(0.72f);
-                Colisao.estilhacos(b, m, centro, raio * 0.8f, quebra * 0.65f, 1, new Vector3f(0, -1, 0), Colisao.some(quebra, 420));
-                Colisao.explosao(b, m, pontoImpacto, raio * 0.45f, quebra);
-                if (!minha) luaSeParte(b, m, raio * 0.8f, quebra, 420);
-            }
-        } else {
-            float a = -t / 1200 * 6.2832f;
-            Vector3f lua = new Vector3f((float) Math.cos(a) * 1.7f, (float) Math.sin(a) * 0.5f, (float) Math.sin(a)).mul(raio).add(centro);
-            boolean atras = lua.lengthSquared() > centro.lengthSquared();
-            if (!minha && atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
-            cubo(b, m, centro, raio * 0.8f, giro, false, dano, minha);
-            cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, dano, minha);
-            Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
-            if (!minha && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
-            if (!minha && e == 0) destrocos(b, m, centro, raio, t);
-            if (!minha) { ultimo.set(centro); ultimoRaio = raio * 0.8f; ultimaLua.set(lua); }
-        }
+        if (!minha && !explodiu) ultimo.set(centro); // os raios partem daqui mesmo sem a principal
 
-        // raios descendo diretamente da face inferior do planeta em colisão até o horizonte
-        if (Colisao.choque >= 0 && Colisao.choque < Colisao.QUEBRA) {
-            float forcaRaios = Math.min(1f, Colisao.choque / 50f);
-            for (int i = -1; i <= 1; i += 2) {
-                Vector3f origem = new Vector3f(centro).add(i * raio * 0.25f, -raio * 0.35f, 0);
-                Vector3f destino = new Vector3f(i * 68f, 4f, -62f);
-                Colisao.raios(b, m, origem, destino, 18f, Colisao.choque + i * 5, forcaRaios);
+        // de trás para a frente: a principal (i = 0) é desenhada por último
+        for (int i = inimigas - 1; i >= 0; i--) {
+            float volta = (float) (i * Math.PI * 2 / Math.max(1, IncursaoClient.terras - 1));
+            Vector3f onde = new Vector3f(centro).rotateY(volta);
+            if (explodiu && Feixe.morta(i)) continue;
+            float queda = explodiu || minha && i == 0 ? -1 : Feixe.caiu(i, ctx.tickDelta());
+            if (queda < 0) planeta(ctx, b, m, onde, raio, volta, i, t, e, dano, minha, explodiu);
+            else if (queda < 300) {
+                Colisao.estilhacos(b, m, onde, raio * 0.8f, queda, 1, new Vector3f(0, -1, 0), Colisao.some(queda, 300));
+                Colisao.explosao(b, m, new Vector3f(onde).mul(0.88f), raio * 0.5f, queda);
             }
         }
+        // guerra: todas as inteiras disparam umas nas outras
+        if (Feixe.guerra() >= 0 && !explodiu)
+            for (int i = 0; i < inimigas; i++)
+                for (int j = i + 1; j < inimigas; j++)
+                    if (Feixe.caiu(i, 0) < 0 && Feixe.caiu(j, 0) < 0) {
+                        float passo = (float) (Math.PI * 2 / (IncursaoClient.terras - 1));
+                        Colisao.raios(b, m, new Vector3f(centro).rotateY(i * passo).mul(0.9f),
+                                new Vector3f(centro).rotateY(j * passo).mul(0.9f), 9, t + i * 13 + j * 7, 0.7f);
+                    }
+
         // chuva de meteoros durante a colisão
         if (Colisao.choque >= 0 && Colisao.choque < 440) {
             Vector3f queda = new Vector3f(-0.45f, -1, 0.2f).normalize();
@@ -112,12 +95,64 @@ final class TerraNoCeu {
                 Colisao.meteoro(b, m, de, queda, 0.6f + hash(i, 4, 4) * 1.1f);
             }
         }
-        if (!minha && !explodiu) IncursaoClient.fenda(b, m, centro, 16, ctx.tickDelta());
         tess.draw();
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
+    }
+
+    private static void planeta(WorldRenderContext ctx, BufferBuilder b, Matrix4f m, Vector3f centro, float raio,
+                                float volta, int i, float t, float e, float dano, boolean minha, boolean explodiu) {
+        if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
+        raio *= Math.max(0.001f, 1 - e);
+        // a face do planeta vai se alinhando, virada para baixo
+        float giro = (float) Math.IEEEremainder(t * 0.0006f, Math.PI * 2) * (1 - fim);
+        // a nossa Terra brilha azul; a inimiga, vermelha e cada vez mais forte
+        boolean propria = minha && i == 0; // só a principal pode ser a Terra de quem olha
+        int aura = propria ? 0x3FA0FF : 0xFF2A1A;
+        float forca = propria ? 0.7f : Math.min(1, 0.15f + suave) * (0.92f + 0.08f * (float) Math.sin(t * 0.15f));
+        verm = propria ? 0 : 0.5f * suave;
+        Vector3f[] cantos = Aura.cantos(centro, raio * 0.8f, giro, 0.45f * (1 - fim), 0.35f * (1 - fim));
+        if (!explodiu && Colisao.choque < Colisao.QUEBRA) Aura.fora(b, m, centro, cantos, aura, forca);
+        float quebra = Colisao.choque - Colisao.QUEBRA + ctx.tickDelta();
+        if (explodiu) {
+            Vector3f onde = new Vector3f(ultimo).rotateY(volta); // onde estava no último quadro
+            Colisao.estilhacos(b, m, onde, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 1, new Vector3f(0, -1, 0),
+                    Colisao.some(Colisao.vitoria + ctx.tickDelta(), 600));
+            Colisao.explosao(b, m, new Vector3f(onde).mul(0.88f), ultimoRaio * 0.58f, Colisao.vitoria + ctx.tickDelta());
+            if (i == 0) luaSeParte(b, m, ultimoRaio, Colisao.vitoria + ctx.tickDelta(), 600);
+        } else if (Colisao.choque >= 0 && quebra >= 0) {
+            // o céu se parte em blocos no local real da colisão (sem estourar dentro da câmera)
+            if (quebra < 420) {
+                Vector3f pontoImpacto = new Vector3f(centro).mul(0.72f);
+                Colisao.estilhacos(b, m, centro, raio * 0.8f, quebra * 0.65f, 1, new Vector3f(0, -1, 0), Colisao.some(quebra, 420));
+                Colisao.explosao(b, m, pontoImpacto, raio * 0.45f, quebra);
+                if (!minha && i == 0) luaSeParte(b, m, raio * 0.8f, quebra, 420);
+            }
+        } else {
+            float a = -t / 1200 * 6.2832f;
+            Vector3f lua = new Vector3f((float) Math.cos(a) * 1.7f, (float) Math.sin(a) * 0.5f, (float) Math.sin(a)).mul(raio).add(centro);
+            boolean atras = lua.lengthSquared() > centro.lengthSquared();
+            if (!minha && i == 0 && atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
+            cubo(b, m, centro, raio * 0.8f, giro, false, propria ? 0 : dano, propria);
+            cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, propria ? 0 : dano, propria);
+            Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
+            if (!minha && i == 0 && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
+            if (!propria && e == 0) destrocos(b, m, centro, raio, t);
+            if (!minha && i == 0) { ultimo.set(centro); ultimoRaio = raio * 0.8f; ultimaLua.set(lua); }
+        }
+
+        // raios descendo diretamente da face inferior do planeta em colisão até o horizonte
+        if (Colisao.choque >= 0 && Colisao.choque < Colisao.QUEBRA) {
+            float forcaRaios = Math.min(1f, Colisao.choque / 50f);
+            for (int k = -1; k <= 1; k += 2) {
+                Vector3f origem = new Vector3f(centro).add(k * raio * 0.25f, -raio * 0.35f, 0);
+                Vector3f destino = new Vector3f(k * 68f, 4f, -62f).rotateY(volta);
+                Colisao.raios(b, m, origem, destino, 18f, Colisao.choque + k * 5 + i, forcaRaios);
+            }
+        }
+        if (!minha && !explodiu) IncursaoClient.fenda(b, m, centro, 16, ctx.tickDelta());
     }
 
     private static void luaSeParte(BufferBuilder b, Matrix4f m, float raioTerra, float t, float fim) {

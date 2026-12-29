@@ -13,7 +13,7 @@ final class TelaDobra extends Screen {
     protected void init() {
         int linha = 0;
         for (int i = 0; i <= Cosmos.CORPOS.length; i++) {
-            if (i == 1 && IncursaoClient.progresso < 0) continue;
+            if (i == 1 && (IncursaoClient.progresso < 0 || Feixe.morta(0))) continue;
             if (i == 0 && IncursaoClient.semTerra || i == 3 && !IncursaoClient.semTerra) continue;
             int destino = i;
             String nome = i == 3 ? "Sinal de outro universo" : Cosmos.CORPOS[i].nome();
@@ -21,6 +21,15 @@ final class TelaDobra extends Screen {
                 Salto.iniciar(destino);
                 close();
             }).dimensions(width / 2 - 100, height / 2 - 30 + linha++ * 24, 200, 20).build());
+        }
+        if (IncursaoClient.progresso < 0) return;
+        for (int i = 1; i < IncursaoClient.terras - 1; i++) { // coluna das Terras extras
+            if (Feixe.morta(i)) continue;
+            int destino = 10 + i;
+            addDrawableChild(ButtonWidget.builder(Text.literal("Terra " + (i + 2)), botao -> {
+                Salto.iniciar(destino);
+                close();
+            }).dimensions(width / 2 + 106, height / 2 - 30 + (i - 1) * 22, 80, 20).build());
         }
     }
 

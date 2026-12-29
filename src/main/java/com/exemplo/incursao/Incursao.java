@@ -34,6 +34,9 @@ public final class Incursao {
     private static boolean empurrando;
     static boolean jaSegurou; // os Dez Anéis só seguram uma vez por incursão
     private static int empurrao;
+    private static int terras = 2; // quantas Terras estão nesta incursão
+    private static int destruidas; // um bit por Terra inimiga destruída pela bomba
+    static final int MAX_TERRAS = 8; // cada Terra são milhares de quadrados por quadro
     private static final int EMPURRAO = 400; // 20 s até sumir no horizonte
     private static BlockPos nucleo;
     private static BlockState blocoOriginal;
@@ -44,7 +47,39 @@ public final class Incursao {
     private static final ServerBossBar barraBomba = new ServerBossBar(
             Text.literal("BOMBA INIMIGA"), BossBar.Color.PURPLE, BossBar.Style.NOTCHED_6);
 
+    static int terras() { return Math.max(2, terras); } // 0 em mundos salvos antes
+
+    static boolean destruida(int i) { return (destruidas >> i & 1) != 0; }
+
+    /** A bomba destrói só as Terras onde foi plantada; a incursão acaba quando não sobra nenhuma. */
+    static void destruirTerras(MinecraftServer server, java.util.Set<Integer> alvos) {
+        if (!ativa) return;
+        int novas = destruidas;
+        for (int i : alvos) novas |= 1 << i;
+        if (alvos.contains(0)) avisar(server, "§8Lia, Tomé e Rosa moravam lá.");
+        if (Integer.bitCount(novas) >= terras() - 1) { // a última explode com a animação final
+            Multiverso.terminou(Multiverso.DESTRUIU);
+            detonarOutraTerra(server);
+            return;
+        }
+        destruidas = novas;
+        sincronizar(server, (float) tempo / total);
+        avisar(server, "§a§lTerra destruída! §eAinda restam " + (terras() - 1 - Integer.bitCount(destruidas)) + ".");
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
+            p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.5f, 0.5f);
+        // quem estava numa delas é lançado ao espaço, com a nave, e continua na luta
+        for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) {
+            int i = Missao.regiao(server, p.getBlockPos());
+            if (alvos.contains(i)) NaveVoadora.transferir(p, server.getWorld(Cosmos.ESPACO),
+                    Cosmos.orbita(Cosmos.outra((float) tempo / total, i, terras())));
+        }
+    }
+
     public static boolean iniciar(MinecraftServer server, int segundos) {
+        return iniciar(server, segundos, 2);
+    }
+
+    static boolean iniciar(MinecraftServer server, int segundos, int quantas) {
         ServerWorld mundo = server.getOverworld();
         if (ativa || mundo.getPlayers().isEmpty()) return false;
         if (depois > 0) encerrar(server);
@@ -57,7 +92,11 @@ public final class Incursao {
         tempo = 0;
         total = segundos * 20;
         jaSegurou = false;
-        avisar(server, "§4§lINCURSÃO DETECTADA! §cOutra Terra está se aproximando.");
+        empurrando = false;
+        terras = quantas;
+        destruidas = 0;
+        avisar(server, "§4§lINCURSÃO DETECTADA! §c" + (quantas == 2 ? "Outra Terra está se aproximando."
+                : "Outras " + (quantas - 1) + " Terras estão se aproximando."));
         total += Multiverso.aoIniciar(server, total);
         Missao.iniciar(server, alvo);
         return true;
@@ -90,10 +129,15 @@ public final class Incursao {
 
         if (empurrando) {
             empurrao++;
-            if (Paz.bloco() != null) feixe(server, Paz.bloco(), (float) empurrao / EMPURRAO);
+            feixe(server, Paz.bloco() != null ? Paz.bloco() : mundo.getSpawnPos(), (float) empurrao / EMPURRAO);
             if (empurrao % 10 == 0) sincronizar(server, (float) tempo / total);
-            if (empurrao >= EMPURRAO) {
-                avisar(server, "§a§lAs duas Terras se afastaram. Ninguém precisou morrer.");
+            if (empurrao >= EMPURRAO && Paz.ataque()) {
+                avisar(server, terras() == 2 ? "§a§lO Repulsor destruiu a outra Terra."
+                        : "§a§lAs outras Terras se destruíram. Só sobrou a sua.");
+                Multiverso.terminou(Multiverso.DESTRUIU);
+                detonarOutraTerra(server);
+            } else if (empurrao >= EMPURRAO) {
+                avisar(server, "§a§lAs Terras se afastaram. Ninguém precisou morrer.");
                 Multiverso.terminou(Multiverso.SALVAS);
                 encerrar(server);
             }
@@ -102,6 +146,7 @@ public final class Incursao {
 
         tempo++;
         Paz.tick(mundo, tempo, total);
+        Guerra.tick(mundo, tempo, total);
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
         Ruina.nivel(server, Colapso.nivel(progresso));
@@ -310,6 +355,7 @@ public final class Incursao {
             PacketByteBuf buf = PacketByteBufs.create();
             buf.writeBlockPos(pos);
             buf.writeFloat(empurrao);
+            buf.writeBoolean(Incursao.empurrando && Paz.ataque());
             ServerPlayNetworking.send(p, IncursaoMod.FEIXE, buf);
         }
     }
@@ -318,14 +364,17 @@ public final class Incursao {
         if (!podeEmpurrar()) return false;
         empurrando = true;
         empurrao = 0;
-        avisar(server, "§bO Repulsor acorda. A outra Terra começa a recuar.");
+        if (Paz.ataque()) {
+            Missao.fechar(server); // ninguém pousa numa Terra em guerra
+            avisar(server, terras() == 2 ? "§cO Repulsor abre fogo contra a outra Terra!" : "§cAs outras Terras começam a se atacar!");
+        } else avisar(server, terras() == 2 ? "§bO Repulsor acorda. A outra Terra começa a recuar."
+                : "§bO Repulsor acorda. As outras Terras começam a recuar.");
         return true;
     }
 
     /** Detonação acionada pelo Controle Remoto da Bomba (da outra Terra, do Espaço ou da sua Terra). */
     static void detonarOutraTerra(MinecraftServer server) {
         if (!ativa) return;
-        avisar(server, "§a§lDETONAÇÃO REMOTA! §aA bomba explodiu na outra Terra.");
         avisar(server, "§7§oDo outro lado, o céu deles apagou. Ninguém lá vai saber o seu nome.");
         avisar(server, "§cOs invasores que restaram na sua Terra não têm mais casa — eles continuam lutando!");
         ServerWorld mundo = server.getOverworld();
@@ -565,6 +614,7 @@ public final class Incursao {
                 if (e != null) e.discard();
             }
             invasores.clear();
+            Guerra.limpar(mundo);
         }
         Missao.encerrar(server);
         Melancolia.encerrar(mundo, limparInvasores);
@@ -577,13 +627,19 @@ public final class Incursao {
     private static void sincronizar(MinecraftServer server, float progresso) {
         barra.setPercent(Math.max(0f, 1f - progresso));
         int resto = (total - tempo) / 20;
-        barra.setName(Text.literal(String.format("INCURSÃO - colisão em %d:%02d", resto / 60, resto % 60)));
+        barra.setName(Text.literal(String.format("INCURSÃO (%d Terras) - colisão em %d:%02d", terras() - Integer.bitCount(destruidas), resto / 60, resto % 60)));
 
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             boolean ve = progresso >= 0 && (p.getWorld().getRegistryKey() == World.OVERWORLD
                     || p.getWorld().getRegistryKey() == Missao.OUTRA
                     || p.getWorld().getRegistryKey() == Cosmos.ESPACO);
             if (ve) barra.addPlayer(p); else barra.removePlayer(p);
+            PacketByteBuf quantas = PacketByteBufs.create();
+            quantas.writeFloat(100 + terras()); // 102 em diante = número de Terras
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, quantas);
+            PacketByteBuf mortas = PacketByteBufs.create();
+            mortas.writeFloat(200 + destruidas); // 200 em diante = quais já caíram
+            ServerPlayNetworking.send(p, IncursaoMod.SYNC, mortas);
             PacketByteBuf buf = PacketByteBufs.create();
             buf.writeFloat(ve ? progresso : -1f);
             ServerPlayNetworking.send(p, IncursaoMod.SYNC, buf);

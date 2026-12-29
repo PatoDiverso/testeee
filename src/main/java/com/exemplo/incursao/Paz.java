@@ -2,6 +2,8 @@ package com.exemplo.incursao;
 
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -49,6 +51,7 @@ final class Paz {
     private static int pagos;
     private static BlockPos blocoAqui;
     private static boolean hostis, respondeu, desistiram, falhou;
+    private static boolean ataque; // escolhido no Repulsor
     private static int espera, disparo, proximaEntrega;
     private static final int CARGA = 100; // 5 s de raio antes do resultado
     private static final float CHANCE = 0.3f;
@@ -61,7 +64,14 @@ final class Paz {
 
     static void quebrarTregua() { hostis = true; }
 
+    static final Identifier ABRIR = new Identifier("incursao", "repulsor_abrir");
+    static final Identifier ESCOLHA = new Identifier("incursao", "repulsor_escolha");
+
     static void registrar() {
+        ServerPlayNetworking.registerGlobalReceiver(ESCOLHA, (server, p, handler, buf, sender) -> {
+            boolean atacar = buf.readBoolean();
+            server.execute(() -> escolher(p, atacar));
+        });
         Registry.register(Registries.BLOCK, new Identifier("incursao", "repulsor"), BLOCO);
         Registry.register(Registries.ITEM, new Identifier("incursao", "repulsor"), REPULSOR);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(REPULSOR));
@@ -86,6 +96,8 @@ final class Paz {
 
     static BlockPos bloco() { return blocoAqui; }
 
+    static boolean ataque() { return ataque; }
+
     /** Botão direito no Repulsor: começa o disparo. */
     static void ativar(MinecraftServer server, PlayerEntity p) {
         if (desistiram || falhou)
@@ -97,10 +109,19 @@ final class Paz {
                 p.sendMessage(Text.literal("§7O Repulsor não responde agora."), true);
                 return;
             }
-            disparo = 1;
-            server.getOverworld().playSound(null, blocoAqui, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 4f, 0.6f);
-            Incursao.avisar(server, "§bO Repulsor mira a outra Terra...");
+            ServerPlayNetworking.send((ServerPlayerEntity) p, ABRIR, PacketByteBufs.create());
         }
+    }
+
+    /** Resposta da tela do Repulsor. Confere tudo de novo: o pacote vem do cliente. */
+    private static void escolher(ServerPlayerEntity p, boolean atacar) {
+        if (desistiram || falhou || disparo != 0 || blocoAqui == null || !Incursao.podeEmpurrar()
+                || p.getWorld().getRegistryKey() != World.OVERWORLD || p.getBlockPos().getSquaredDistance(blocoAqui) > 100) return;
+        ataque = atacar;
+        disparo = 1;
+        p.getServerWorld().playSound(null, blocoAqui, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.BLOCKS, 4f, 0.6f);
+        Incursao.avisar(p.server, atacar ? "§cO Repulsor vai virar as Terras umas contra as outras..."
+                : "§bO Repulsor mira as outras Terras...");
     }
 
     private static void disparar(ServerWorld mundo) {
@@ -218,7 +239,7 @@ final class Paz {
 
     static void encerrar(ServerWorld mundo) {
         tirar(mundo);
-        hostis = respondeu = desistiram = falhou = false;
+        hostis = respondeu = desistiram = falhou = ataque = false;
         espera = disparo = proximaEntrega = 0;
     }
 

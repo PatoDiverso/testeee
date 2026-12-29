@@ -21,17 +21,38 @@ final class Feixe {
     private static BlockPos bloco;
     private static float empurrao;
     private static int vida; // ticks até sumir sem notícia do servidor
+    private static boolean atacando;
+    static int destruidas; // um bit por Terra que a bomba já destruiu
+    private static final int[] quebrada = new int[8]; // ticks desde que caiu
+    static boolean atacou; // vale até a próxima incursão: quem já caiu não explode de novo
 
     static boolean ligado() { return vida > 0; }
 
     /** 0 = no lugar, 1 = sumiu. */
     static float empurrao() {
-        if (vida <= 0) return 0;
+        if (vida <= 0 || atacando) return 0;
         return empurrao * empurrao * (3 - 2 * empurrao);
+    }
+
+    /** De 0 a 1 enquanto as Terras guerreiam; -1 fora disso. */
+    static float guerra() { return vida > 0 && atacando ? empurrao : -1; }
+
+    static boolean morta(int i) { return (destruidas >> i & 1) != 0; }
+
+    /** Ticks desde que a inimiga i caiu (bomba ou guerra); -1 se ainda está inteira. */
+    static float caiu(int i, float delta) {
+        if (morta(i)) return quebrada[i] + delta;
+        float g = guerra(), quando = Cosmos.morte(i, IncursaoClient.terras - 1);
+        return g < 0 || quando >= 1 || g < quando ? -1 : (g - quando) * 400 + delta;
     }
 
     /** A outra Terra encolhe no lugar; a Lua dela vai junto. Vale para o desenho e para os marcadores. */
     static void encolher(List<Cosmos.Corpo> corpos) {
+        for (int i = 0; i < IncursaoClient.terras - 1; i++)
+            if (caiu(i, 0) >= 0) {
+                String nome = i == 0 ? Cosmos.OUTRA.nome() : "Terra " + (i + 2);
+                corpos.removeIf(c -> c.nome().equals(nome) || nome.equals(Cosmos.OUTRA.nome()) && c.nome().equals("Lua deles"));
+            }
         float resta = 1 - empurrao();
         if (resta == 1) return;
         Vec3d terra = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
@@ -45,7 +66,10 @@ final class Feixe {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.FEIXE, (client, handler, buf, sender) -> {
             BlockPos pos = buf.readBlockPos();
             float e = buf.readFloat();
+            boolean ataque = buf.readBoolean();
             client.execute(() -> {
+                atacando = ataque;
+                atacou |= ataque;
                 bloco = pos;
                 empurrao = Math.min(1, e);
                 vida = 20;
@@ -54,6 +78,8 @@ final class Feixe {
         ClientTickEvents.END_CLIENT_TICK.register(c -> {
             if (c.world == null) vida = 0;
             else if (vida > 0 && !c.isPaused()) vida--;
+            if (!c.isPaused())
+                for (int i = 0; i < quebrada.length; i++) quebrada[i] = morta(i) ? quebrada[i] + 1 : 0;
         });
         WorldRenderEvents.AFTER_ENTITIES.register(Feixe::noChao);
     }
@@ -72,8 +98,12 @@ final class Feixe {
         Tessellator tess = Tessellator.getInstance();
         BufferBuilder b = tess.getBuffer();
         b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-        raio(b, ctx.matrixStack().peek().getPositionMatrix(),
-                new Vector3f((float) rel.x, (float) rel.y, (float) rel.z), TerraNoCeu.centro());
+        // um raio para cada Terra ainda inteira
+        int inimigas = IncursaoClient.progresso < 0 ? 1 : IncursaoClient.terras - 1;
+        for (int i = 0; i < inimigas; i++)
+            if (caiu(i, 0) < 0)
+                raio(b, ctx.matrixStack().peek().getPositionMatrix(), new Vector3f((float) rel.x, (float) rel.y, (float) rel.z),
+                        TerraNoCeu.centro().rotateY((float) (i * Math.PI * 2 / inimigas)));
         tess.draw();
         RenderSystem.disableBlend();
         RenderSystem.enableCull();

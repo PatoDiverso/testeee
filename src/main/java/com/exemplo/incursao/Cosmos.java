@@ -74,9 +74,24 @@ public final class Cosmos {
         return new Corpo(OUTRA.nome(), CASA.pos().add(direcao.multiply(dist)), OUTRA.raio(), 1);
     }
 
-    public static Corpo[] corpos(float progresso, double tempo) {
+    /** A Terra inimiga i (0 = a principal) de um total de "terras", em anel em volta da sua. */
+    public static Corpo outra(float progresso, int i, int terras) {
+        Corpo c = outra(progresso);
+        if (i == 0) return c;
+        Vec3d rel = c.pos().subtract(CASA.pos()).rotateY((float) (i * Math.PI * 2 / (terras - 1)));
+        return new Corpo("Terra " + (i + 2), CASA.pos().add(rel), c.raio(), 1);
+    }
+
+    /** Quando a inimiga i (de m) cai no ataque, de 0 a 1. As duas últimas se matam juntas, no fim. */
+    public static float morte(int i, int m) {
+        return i < 2 ? 1 : (m - i) / (float) (m - 1);
+    }
+
+    public static Corpo[] corpos(float progresso, double tempo, int terras) {
         if (progresso < 0) return new Corpo[]{CASA, lua(tempo)};
-        return new Corpo[]{CASA, outra(progresso), lua(tempo), luaOutra(progresso, tempo)};
+        List<Corpo> todos = new ArrayList<>(List.of(CASA, lua(tempo), luaOutra(progresso, tempo)));
+        for (int i = 0; i < terras - 1; i++) todos.add(outra(progresso, i, terras));
+        return todos.toArray(new Corpo[0]);
     }
 
     /** Ponto de chegada logo acima de um corpo, fora da zona de pouso. */

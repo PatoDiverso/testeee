@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
+    static int terras = 2; // quantas Terras há na incursão
     static boolean depois, semTerra;
     static final int CHEGADA = 120; // ticks da fenda até a outra Terra aparecer inteira
     static int surgindo = CHEGADA;
@@ -43,6 +44,7 @@ public class IncursaoClient implements ClientModInitializer {
         TelaMachado.registrar();
         TeiaCliente.registrar();
         Feixe.registrar();
+        TelaRepulsor.registrar();
         Salto.registrar();
         net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry.registerModelLayer(
                 NaveRenderer.CAMADA, NaveModel::getTexturedModelData);
@@ -53,7 +55,11 @@ public class IncursaoClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {
-                if (p == 7) {
+                if (p >= 200) {
+                    Feixe.destruidas = (int) p - 200;
+                } else if (p >= 100) {
+                    terras = (int) p - 100;
+                } else if (p == 7) {
                     Colisao.vitoria = 0;
                     Colisao.ondeExplodiu = Math.max(0, progresso);
                 } else if (p == 3) { // sua Terra destruída (vale para quem entrou depois)
@@ -70,11 +76,15 @@ public class IncursaoClient implements ClientModInitializer {
                     if (progresso < 0 && p >= 0 && p < 0.02f) surgindo = 0; // só no começo, não ao entrar no meio
                     progresso = depois ? 1 : p;
                     if (!depois && p >= 0 && p < 0.99f) Colisao.limpar(); // nova incursão
+                    if (p >= 0 && p < 0.02f) Feixe.atacou = false;
                 }
             });
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             progresso = -1f;
+            terras = 2;
+            Feixe.atacou = false;
+            Feixe.destruidas = 0;
             depois = semTerra = false;
             Colisao.limpar();
         });

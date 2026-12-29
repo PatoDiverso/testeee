@@ -65,9 +65,12 @@ public class IncursaoMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) -> dispatcher.register(
             literal("incursao").requires(s -> s.hasPermissionLevel(2))
                 .then(literal("iniciar")
-                    .executes(c -> iniciar(c.getSource(), 1800))
+                    .executes(c -> iniciar(c.getSource(), 1800, 2))
                     .then(argument("segundos", IntegerArgumentType.integer(30, 3600))
-                        .executes(c -> iniciar(c.getSource(), IntegerArgumentType.getInteger(c, "segundos")))))
+                        .executes(c -> iniciar(c.getSource(), IntegerArgumentType.getInteger(c, "segundos"), 2))
+                        .then(argument("terras", IntegerArgumentType.integer(2, Incursao.MAX_TERRAS))
+                            .executes(c -> iniciar(c.getSource(), IntegerArgumentType.getInteger(c, "segundos"),
+                                    IntegerArgumentType.getInteger(c, "terras"))))))
                 .then(literal("parar").executes(c -> {
                     Incursao.encerrar(c.getSource().getServer());
                     Missao.resgatar(c.getSource().getServer());
@@ -77,8 +80,8 @@ public class IncursaoMod implements ModInitializer {
                 }))));
     }
 
-    private static int iniciar(ServerCommandSource source, int segundos) {
-        if (Incursao.iniciar(source.getServer(), segundos)) return 1;
+    private static int iniciar(ServerCommandSource source, int segundos, int terras) {
+        if (Incursao.iniciar(source.getServer(), segundos, terras)) return 1;
         source.sendError(Text.literal("Há uma incursão ativa, ou não há jogadores no Overworld."));
         return 0;
     }

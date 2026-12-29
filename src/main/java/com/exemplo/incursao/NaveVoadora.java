@@ -83,6 +83,7 @@ public class NaveVoadora extends Entity {
     public static float subir;
     /** Andamento da incursão visto pelo cliente, para saber onde a outra Terra está. */
     public static float incursao = -1;
+    public static int terras = 2; // ligado pelo cliente, como "incursao"
 
     private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave) {}
     private static final Map<UUID, Espera> ESPERA = new HashMap<>();
@@ -136,7 +137,7 @@ public class NaveVoadora extends Entity {
     private double hiper() {
         double livre = Double.MAX_VALUE;
         float prog = getWorld().isClient ? incursao : Incursao.progressoAtual();
-        for (Cosmos.Corpo c : Cosmos.corpos(prog, getWorld().getTime()))
+        for (Cosmos.Corpo c : Cosmos.corpos(prog, getWorld().getTime(), getWorld().isClient ? terras : Incursao.terras()))
             livre = Math.min(livre, Cosmos.distanciaCubo(getPos(), c) - c.raio());
         return MathHelper.clamp(livre / 50, 8, 30);
     }
@@ -201,7 +202,8 @@ public class NaveVoadora extends Entity {
             }
             boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
             if (!la && getWorld().getRegistryKey() != World.OVERWORLD && getWorld().getRegistryKey() != Cosmos.NOVA) return;
-            transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoAtual()) : Cosmos.CASA));
+            transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoAtual(),
+                    Missao.regiao(s, getBlockPos()), Incursao.terras()) : Cosmos.CASA));
             return;
         }
         if (Cosmos.distanciaCubo(getPos(), Cosmos.lua(getWorld().getTime())) < Cosmos.LUA.raio() + 40) {
@@ -210,15 +212,18 @@ public class NaveVoadora extends Entity {
             transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
             return;
         }
-        for (Cosmos.Corpo c : new Cosmos.Corpo[]{Cosmos.CASA, Cosmos.outra(Incursao.progressoAtual())}) {
-            if (c.tipo() == 1 && !Missao.aberta() || c.tipo() == 0 && Incursao.semCasa()) continue;
+        // -1 = a sua Terra; 0 em diante = as inimigas
+        for (int i = -1; i < Incursao.terras() - 1; i++) {
+            boolean la = i >= 0;
+            if (la && (!Missao.aberta() || Incursao.destruida(i)) || !la && Incursao.semCasa()) continue;
+            Cosmos.Corpo c = la ? Cosmos.outra(Incursao.progressoAtual(), i, Incursao.terras()) : Cosmos.CASA;
             if (Cosmos.distanciaCubo(getPos(), c) > c.raio() + 40) continue;
-            boolean la = c.tipo() == 1;
             boolean nova = !la && Incursao.novaTerra();
             ServerWorld mundo = la ? s.getWorld(Missao.OUTRA) : nova ? s.getWorld(Cosmos.NOVA) : s.getOverworld();
-            BlockPos base = la ? Missao.chegarNaOutra(p) : nova ? BlockPos.ORIGIN : Missao.pousoEmCasa(s);
+            BlockPos base = la ? Missao.chegarNaOutra(p, i) : nova ? BlockPos.ORIGIN : Missao.pousoEmCasa(s);
             transferir(p, mundo, new Vec3d(base.getX() + 4.5, 180, base.getZ() + 0.5));
             if (!la && !nova) Missao.voltouParaCasa(p);
+            return;
         }
     }
 
@@ -323,8 +328,14 @@ public class NaveVoadora extends Entity {
             transferir(p, p.getServerWorld(), Cosmos.FENDA.add(0, 0, 900));
             return;
         }
+        if (destino >= 10) { // 11 em diante = as Terras extras
+            int i = destino - 10;
+            if (Missao.aberta() && i < Incursao.terras() - 1 && !Incursao.destruida(i) && !p.getCommandTags().contains(Viagem.NO_ESPACO))
+                transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.outra(Incursao.progressoAtual(), i, Incursao.terras())));
+            return;
+        }
         if (destino < 0 || destino >= Cosmos.CORPOS.length || p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
-        if (destino == 1 && !Missao.aberta()) {
+        if (destino == 1 && (!Missao.aberta() || Incursao.destruida(0))) {
             p.sendMessage(Text.literal("§7Sem incursão, não há rota até a outra Terra."), true);
             return;
         }
