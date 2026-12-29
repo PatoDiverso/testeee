@@ -1,11 +1,12 @@
 package com.exemplo.incursao;
 
+import dev.emi.trinkets.api.TrinketItem;
+import dev.emi.trinkets.api.TrinketsApi;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -13,7 +14,6 @@ import net.minecraft.entity.mob.Monster;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
-import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
@@ -27,11 +27,8 @@ import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Arm;
-import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.TypedActionResult;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
 import org.joml.Vector3f;
 
 import java.util.HashMap;
@@ -39,7 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Manopla do Doom: clique direito usa o poder, agachado + clique direito troca. */
+/** Luva do Doom (Trinkets): botão direito com a mão vazia usa o poder, agachado + botão direito troca. */
 public final class DoomPoderes {
     public static final String[] NOMES = {"Rajada Mística", "Campo de Força", "Tempestade", "Ascensão", "Decreto de Doom"};
     private static final int[] RECARGA = {30, 300, 200, 160, 1200}; // ticks
@@ -47,39 +44,36 @@ public final class DoomPoderes {
     private static final DustParticleEffect VERDE = new DustParticleEffect(new Vector3f(0.1f, 1f, 0.25f), 1.8f);
     private static final DustParticleEffect PRETO = new DustParticleEffect(new Vector3f(0.02f, 0.05f, 0.02f), 2.5f);
 
-    public static final Item MANOPLA = new Item(new Item.Settings().maxCount(1)) {
-        @Override
-        public TypedActionResult<ItemStack> use(World world, PlayerEntity p, Hand hand) {
-            ItemStack item = p.getStackInHand(hand);
-            if (world instanceof ServerWorld w) acionar(w, p, item);
-            return TypedActionResult.success(item, world.isClient);
-        }
+    public static final Item MANOPLA = new TrinketItem(new Item.Settings().maxCount(1));
+    private static final Map<UUID, Integer> PODER = new HashMap<>();
 
-        @Override
-        public void inventoryTick(ItemStack item, World world, Entity dono, int slot, boolean naMao) {
-            if (!naMao || !(world instanceof ServerWorld w) || !(dono instanceof PlayerEntity p) || p.age % 3 != 0) return;
-            double a = Math.toRadians(p.bodyYaw), lado = p.getMainArm() == Arm.RIGHT ? -0.45 : 0.45;
-            Vec3d mao = p.getPos().add(Math.cos(a) * lado, 0.8, Math.sin(a) * lado);
-            nuvem(w, VERDE, mao, 2, 0.12);
-            nuvem(w, PRETO, mao, 1, 0.1);
-        }
-    };
+    public static boolean equipado(PlayerEntity p) {
+        return TrinketsApi.getTrinketComponent(p).map(c -> c.isEquipped(MANOPLA)).orElse(false);
+    }
 
     public static final Identifier ESTADO = new Identifier("incursao", "doom_estado");
     public static final Identifier TROCAR = new Identifier("incursao", "doom_trocar");
+    public static final Identifier USAR = new Identifier("incursao", "doom_usar");
 
     static void registrar() {
         ServerPlayNetworking.registerGlobalReceiver(TROCAR, (server, player, handler, buf, sender) -> server.execute(() -> {
-            ItemStack item = player.getMainHandStack().isOf(MANOPLA) ? player.getMainHandStack() : player.getOffHandStack();
-            if (item.isOf(MANOPLA)) trocar(item);
+            if (equipado(player)) trocar(player);
         }));
-        ServerTickEvents.END_SERVER_TICK.register(server -> { // recargas para a barra
+        ServerPlayNetworking.registerGlobalReceiver(USAR, (server, player, handler, buf, sender) -> server.execute(() -> {
+            if (player.isAlive() && !player.isSpectator() && player.getMainHandStack().isEmpty() && equipado(player))
+                acionar(player.getServerWorld(), player);
+        }));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
             int agora = server.getTicks();
-            if (agora % 2 != 0) return;
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-                if (!p.getMainHandStack().isOf(MANOPLA) && !p.getOffHandStack().isOf(MANOPLA)) continue;
+                if (agora % 3 != 0 || !equipado(p)) continue;
+                double a = Math.toRadians(p.bodyYaw), lado = p.getMainArm() == Arm.RIGHT ? -0.45 : 0.45;
+                Vec3d mao = p.getPos().add(Math.cos(a) * lado, 0.8, Math.sin(a) * lado);
+                nuvem(p.getServerWorld(), VERDE, mao, 2, 0.12);
+                nuvem(p.getServerWorld(), PRETO, mao, 1, 0.1);
                 int[] livre = LIVRE.get(p.getUuid());
                 PacketByteBuf buf = PacketByteBufs.create();
+                buf.writeInt(PODER.getOrDefault(p.getUuid(), 0));
                 for (int i = 0; i < NOMES.length; i++)
                     buf.writeInt(livre == null ? 0 : (Math.max(0, livre[i] - agora) + 19) / 20);
                 ServerPlayNetworking.send(p, ESTADO, buf);
@@ -87,15 +81,18 @@ public final class DoomPoderes {
         });
         Registry.register(Registries.ITEM, new Identifier("incursao", "manopla_doom"), MANOPLA);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(MANOPLA));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> LIVRE.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            LIVRE.clear();
+            PODER.clear();
+        });
     }
 
-    private static void acionar(ServerWorld w, PlayerEntity p, ItemStack item) {
-        int id = Math.floorMod(item.getOrCreateNbt().getInt("poder"), NOMES.length);
+    private static void acionar(ServerWorld w, PlayerEntity p) {
         if (p.isSneaking()) {
-            trocar(item);
+            trocar(p);
             return;
         }
+        int id = PODER.getOrDefault(p.getUuid(), 0);
         int agora = w.getServer().getTicks();
         int[] livre = LIVRE.computeIfAbsent(p.getUuid(), k -> new int[NOMES.length]);
         if (livre[id] > agora) {
@@ -137,9 +134,8 @@ public final class DoomPoderes {
         }
     }
 
-    private static void trocar(ItemStack item) {
-        var nbt = item.getOrCreateNbt();
-        nbt.putInt("poder", Math.floorMod(nbt.getInt("poder") + 1, NOMES.length));
+    private static void trocar(PlayerEntity p) {
+        PODER.merge(p.getUuid(), 1, (a, b) -> (a + b) % NOMES.length);
     }
 
     private static void rajada(ServerWorld w, PlayerEntity p) {
@@ -175,7 +171,7 @@ public final class DoomPoderes {
 
     private static List<LivingEntity> inimigos(ServerWorld w, PlayerEntity p, double raio) {
         return w.getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(raio),
-                e -> e instanceof Monster && e.isAlive());
+                e -> e.isAlive() && (e instanceof Monster || Pvp.alvo(p, e)));
     }
 
     private static void ferir(ServerWorld w, PlayerEntity p, LivingEntity alvo, float dano) {

@@ -1,6 +1,8 @@
 package com.exemplo.incursao.mixin;
 
 import com.exemplo.incursao.AneisPoderes;
+import com.exemplo.incursao.DoomPoderes;
+import com.exemplo.incursao.client.DoomLuvaModelo;
 import com.exemplo.incursao.MagnetoPoderes;
 import com.exemplo.incursao.Teia;
 import com.exemplo.incursao.client.AneisModelo;
@@ -20,6 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class LuvaMixin {
     @Inject(method = "renderRightArm", at = @At("TAIL"))
     private void direita(MatrixStack m, VertexConsumerProvider v, int luz, AbstractClientPlayerEntity p, CallbackInfo ci) {
+        if (DoomPoderes.equipado(p))
+            DoomLuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, true, m, v, luz);
         if (Teia.equipado(p))
             LuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, true, m, v, luz);
         if (AneisPoderes.equipado(p))
@@ -30,6 +34,8 @@ public class LuvaMixin {
 
     @Inject(method = "renderLeftArm", at = @At("TAIL"))
     private void esquerda(MatrixStack m, VertexConsumerProvider v, int luz, AbstractClientPlayerEntity p, CallbackInfo ci) {
+        if (DoomPoderes.equipado(p))
+            DoomLuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, false, m, v, luz);
         if (Teia.equipado(p))
             LuvaModelo.desenhar(((PlayerEntityRenderer) (Object) this).getModel(), p, false, m, v, luz);
         if (AneisPoderes.equipado(p))

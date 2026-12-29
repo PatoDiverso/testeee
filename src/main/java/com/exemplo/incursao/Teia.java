@@ -99,8 +99,8 @@ public final class Teia {
         Vec3d olho = p.getEyePos(), fim = p.raycast(32, 1f, false).getPos(); // para na parede
         LivingEntity m = null;
         // folga de 0.6 bloco em volta do alvo: não precisa mirar no pixel
-        for (MobEntity x : p.getServerWorld().getEntitiesByClass(MobEntity.class,
-                new Box(olho, fim).expand(1), LivingEntity::isAlive)) {
+        for (LivingEntity x : p.getServerWorld().getEntitiesByClass(LivingEntity.class,
+                new Box(olho, fim).expand(1), x -> x.isAlive() && (x instanceof MobEntity || Pvp.alvo(p, x)))) {
             Box caixa = x.getBoundingBox().expand(0.6);
             if ((caixa.contains(olho) || caixa.raycast(olho, fim).isPresent())
                     && (m == null || x.squaredDistanceTo(p) < m.squaredDistanceTo(p))) m = x;
@@ -113,7 +113,7 @@ public final class Teia {
         if (e.poder == 1) prender(p, m, forca);
         else {
             // o dano vem ANTES do movimento: o empurrão dele anulava o puxão
-            if (e.poder == 2 && m instanceof Monster) m.damage(p.getDamageSources().playerAttack(p), 6 * forca); // bicho manso não se fere
+            if (e.poder == 2 && (m instanceof Monster || Pvp.alvo(p, m))) m.damage(p.getDamageSources().playerAttack(p), 6 * forca); // bicho manso não se fere
             e.alvo = m;
             e.acao = 30;
             e.chute = e.poder == 4;
@@ -159,7 +159,7 @@ public final class Teia {
 
     private static boolean explosao(ServerPlayerEntity p, float forca) {
         var perto = p.getServerWorld().getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(8 * forca, 4, 8 * forca),
-                x -> x instanceof Monster && x.isAlive());
+                x -> x.isAlive() && (x instanceof Monster || Pvp.alvo(p, x)));
         for (LivingEntity m : perto) {
             linha(p, m.getPos().add(0, m.getHeight() / 2, 0));
             prender(p, m, forca);
@@ -168,7 +168,7 @@ public final class Teia {
     }
 
     private static void prender(ServerPlayerEntity p, LivingEntity alvo, float forca) {
-        if (alvo instanceof Monster) alvo.damage(p.getDamageSources().playerAttack(p), 5 * forca);
+        if (alvo instanceof Monster || Pvp.alvo(p, alvo)) alvo.damage(p.getDamageSources().playerAttack(p), 5 * forca);
         alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, (int) (120 * forca), 6), p);
         alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, (int) (120 * forca), 1), p);
         alvo.setVelocity(0, Math.min(0, alvo.getVelocity().y), 0);

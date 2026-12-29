@@ -201,7 +201,7 @@ final class Poderes {
     /** O mob visível mais perto que ainda não foi atingido, ou null. */
     private static LivingEntity proximo(ServerPlayerEntity p, Voo v, Vec3d de) {
         LivingEntity melhor = null;
-        for (LivingEntity m : mobs(v.w, new Box(de, de).expand(14, 8, 14)))
+        for (LivingEntity m : mobs(p, v.w, new Box(de, de).expand(14, 8, 14)))
             if (!v.atingidos.contains(m.getUuid()) && livre(p, v.w, de, m.getBoundingBox().getCenter())
                     && (melhor == null || m.squaredDistanceTo(de) < melhor.squaredDistanceTo(de))) melhor = m;
         return melhor;
@@ -221,7 +221,7 @@ final class Poderes {
             v.alvo = null;
             return false;
         }
-        for (LivingEntity m : mobs(v.w, new Box(v.pos, prox).expand(1.5))) {
+        for (LivingEntity m : mobs(p, v.w, new Box(v.pos, prox).expand(1.5))) {
             Box caixa = m.getBoundingBox().expand(0.7);
             if (!(caixa.contains(v.pos) || caixa.raycast(v.pos, prox).isPresent()) || !v.atingidos.add(m.getUuid()))
                 continue;
@@ -263,8 +263,8 @@ final class Poderes {
         ServerPlayNetworking.send(p, new Identifier("incursao", "estado"), buf);
     }
 
-    private static List<LivingEntity> mobs(ServerWorld w, Box area) {
-        return w.getEntitiesByClass(LivingEntity.class, area, e -> e instanceof net.minecraft.entity.mob.MobEntity && e.isAlive());
+    private static List<LivingEntity> mobs(ServerPlayerEntity p, ServerWorld w, Box area) {
+        return w.getEntitiesByClass(LivingEntity.class, area, e -> e.isAlive() && (e instanceof net.minecraft.entity.mob.MobEntity || Pvp.alvo(p, e)));
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano) {
@@ -313,7 +313,7 @@ final class Poderes {
         relampago(w, alvo);
         arco(w, alvo.add(0, 30, 0), alvo, cor(forca), 8);
         arco(w, p.getEyePos().add(p.getRotationVector()).add(0, -0.3, 0), alvo, cor(forca), 6);
-        for (LivingEntity e : mobs(w, new Box(alvo, alvo).expand(3 * forca))) ferir(p, e, 14 * forca);
+        for (LivingEntity e : mobs(p, w, new Box(alvo, alvo).expand(3 * forca))) ferir(p, e, 14 * forca);
     }
 
     private static void salto(ServerPlayerEntity p, float forca) {
@@ -331,7 +331,7 @@ final class Poderes {
             double g = i * Math.PI / 4;
             arco(w, p.getPos().add(0, 0.3, 0), p.getPos().add(Math.cos(g) * 6, 0.3, Math.sin(g) * 6), cor(forca), 10);
         }
-        for (LivingEntity e : mobs(w, p.getBoundingBox().expand(6, 3, 6))) {
+        for (LivingEntity e : mobs(p, w, p.getBoundingBox().expand(6, 3, 6))) {
             ferir(p, e, (e.squaredDistanceTo(p) <= 6.25 ? 18 : 8) * forca); // acerto em cheio até 2,5 blocos
             e.takeKnockback(1.8, p.getX() - e.getX(), p.getZ() - e.getZ());
         }
@@ -351,7 +351,7 @@ final class Poderes {
             java.util.Set<LivingEntity> atingidos = new java.util.HashSet<>();
             for (double d = 1; d <= alcance; d++) {
                 Vec3d v = olho.add(olhar.multiply(d));
-                atingidos.addAll(mobs(w, new Box(v, v).expand(1)));
+                atingidos.addAll(mobs(p, w, new Box(v, v).expand(1)));
             }
             for (LivingEntity alvo : atingidos) ferir(p, alvo, 5 * forca);
             som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT);
@@ -359,7 +359,7 @@ final class Poderes {
     }
 
     private static void tempestade(ServerPlayerEntity p, ServerWorld w, float forca) {
-        for (LivingEntity e : mobs(w, p.getBoundingBox().expand(16, 8, 16))) {
+        for (LivingEntity e : mobs(p, w, p.getBoundingBox().expand(16, 8, 16))) {
             relampago(w, e.getPos());
             arco(w, e.getPos().add(0, 30, 0), e.getPos(), cor(forca), 12);
             arco(w, p.getEyePos(), e.getPos().add(0, 1, 0), cor(forca), 12);

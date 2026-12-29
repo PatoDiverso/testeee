@@ -435,7 +435,7 @@ public final class MagnetoPoderes {
     }
 
     private static boolean ehInimigo(ServerPlayerEntity p, Entity e) {
-        return e instanceof Monster || (e instanceof MobEntity m && m.getTarget() == p);
+        return e instanceof Monster || (e instanceof MobEntity m && m.getTarget() == p) || Pvp.alvo(p, e);
     }
 
     private static List<LivingEntity> inimigos(ServerPlayerEntity p, double raio) {

@@ -311,10 +311,10 @@ public final class AneisPoderes {
         som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.7f);
     }
 
-    /** Só monstros e quem está atacando o jogador: poupa aldeões, pets e outros jogadores. */
+    /** Só monstros e quem está atacando o jogador: poupa aldeões e pets; jogadores só com PvP. */
     private static List<LivingEntity> inimigos(ServerPlayerEntity p, double raio) {
         return p.getServerWorld().getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(raio),
-                e -> e.isAlive() && (e instanceof Monster || e instanceof MobEntity m && m.getTarget() == p));
+                e -> e.isAlive() && (e instanceof Monster || e instanceof MobEntity m && m.getTarget() == p || Pvp.alvo(p, e)));
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano, double forca) {
