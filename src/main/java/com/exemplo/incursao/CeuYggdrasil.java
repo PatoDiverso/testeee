@@ -3,6 +3,7 @@ package com.exemplo.incursao;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.rendering.v1.DimensionRenderingRegistry;
+import net.minecraft.client.gl.VertexBuffer;
 import net.minecraft.client.render.*;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -11,44 +12,60 @@ import org.joml.Matrix4f;
 
 /** Céu cósmico: nebulosas, auroras douradas e estrelas. */
 public final class CeuYggdrasil implements ClientModInitializer {
+    private static VertexBuffer ceu;
+    private static long passo = -1;
+
     @Override
     public void onInitializeClient() {
         DimensionRenderingRegistry.registerSkyRenderer(
                 RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "arquivo")), ctx -> {
-                    Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
-                    float tempo = (ctx.world().getTime() + ctx.tickDelta()) * 0.004f;
+                    // refaz a geometria a cada 2 ticks (a nebulosa é lenta); nos outros quadros só desenha
+                    long agora = ctx.world().getTime() / 2;
+                    if (ceu == null || agora != passo) {
+                        passo = agora;
+                        montar(agora * 0.008f);
+                    }
                     RenderSystem.enableBlend();
                     RenderSystem.defaultBlendFunc();
                     RenderSystem.disableCull();
                     RenderSystem.depthMask(false);
-                    RenderSystem.setShader(GameRenderer::getPositionColorProgram);
-                    Tessellator t = Tessellator.getInstance();
-                    BufferBuilder b = t.getBuffer();
-                    b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
-                    int fatias = 72, faixas = 36;
-                    for (int i = 0; i < fatias; i++)
-                        for (int j = 0; j < faixas; j++) {
-                            vertice(b, m, i, j, fatias, faixas, tempo);
-                            vertice(b, m, i + 1, j, fatias, faixas, tempo);
-                            vertice(b, m, i + 1, j + 1, fatias, faixas, tempo);
-                            vertice(b, m, i, j + 1, fatias, faixas, tempo);
-                        }
-                    java.util.Random r = new java.util.Random(7);
-                    for (int i = 0; i < 900; i++) {
-                        float x = (float) r.nextGaussian(), y = (float) r.nextGaussian(), z = (float) r.nextGaussian();
-                        float n = 90f / (float) Math.sqrt(x * x + y * y + z * z), s = 0.1f + r.nextFloat() * 0.25f;
-                        x *= n; y *= n; z *= n;
-                        int verde = 200 + r.nextInt(55);
-                        b.vertex(m, x - s, y, z).color(255, verde, 190, 220).next();
-                        b.vertex(m, x, y - s, z).color(255, verde, 190, 220).next();
-                        b.vertex(m, x + s, y, z).color(255, verde, 190, 220).next();
-                        b.vertex(m, x, y + s, z).color(255, verde, 190, 220).next();
-                    }
-                    t.draw();
+                    ceu.bind();
+                    ceu.draw(ctx.matrixStack().peek().getPositionMatrix(), ctx.projectionMatrix(),
+                            GameRenderer.getPositionColorProgram());
+                    VertexBuffer.unbind();
                     RenderSystem.depthMask(true);
                     RenderSystem.enableCull();
                     RenderSystem.disableBlend();
                 });
+    }
+
+    private static void montar(float tempo) {
+        Matrix4f m = new Matrix4f(); // a câmera entra só na hora de desenhar
+        BufferBuilder b = Tessellator.getInstance().getBuffer();
+        b.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_COLOR);
+        int fatias = 72, faixas = 36;
+        for (int i = 0; i < fatias; i++)
+            for (int j = 0; j < faixas; j++) {
+                vertice(b, m, i, j, fatias, faixas, tempo);
+                vertice(b, m, i + 1, j, fatias, faixas, tempo);
+                vertice(b, m, i + 1, j + 1, fatias, faixas, tempo);
+                vertice(b, m, i, j + 1, fatias, faixas, tempo);
+            }
+        java.util.Random r = new java.util.Random(7);
+        for (int i = 0; i < 900; i++) {
+            float x = (float) r.nextGaussian(), y = (float) r.nextGaussian(), z = (float) r.nextGaussian();
+            float n = 90f / (float) Math.sqrt(x * x + y * y + z * z), s = 0.1f + r.nextFloat() * 0.25f;
+            x *= n; y *= n; z *= n;
+            int verde = 200 + r.nextInt(55);
+            b.vertex(m, x - s, y, z).color(255, verde, 190, 220).next();
+            b.vertex(m, x, y - s, z).color(255, verde, 190, 220).next();
+            b.vertex(m, x + s, y, z).color(255, verde, 190, 220).next();
+            b.vertex(m, x, y + s, z).color(255, verde, 190, 220).next();
+        }
+        if (ceu == null) ceu = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+        ceu.bind();
+        ceu.upload(b.end());
+        VertexBuffer.unbind();
     }
 
     private static void vertice(BufferBuilder b, Matrix4f m, int i, int j, int fatias, int faixas, float tempo) {

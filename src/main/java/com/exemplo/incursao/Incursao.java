@@ -48,6 +48,7 @@ public final class Incursao {
             Text.literal("BOMBA INIMIGA"), BossBar.Color.PURPLE, BossBar.Style.NOTCHED_6);
 
     static int terras() { return Math.max(2, terras); } // 0 em mundos salvos antes
+    static int limiteInvasores() { return 8 + 17 * (terras() - 2) / 6; } // 2 Terras: 8; 8 Terras: 25
 
     static boolean destruida(int i) { return (destruidas >> i & 1) != 0; }
 
@@ -449,7 +450,7 @@ public final class Incursao {
         });
         int pertoDaBomba = mundo.getEntitiesByClass(Invasor.class,
                 new net.minecraft.util.math.Box(centro).expand(16), Entity::isAlive).size();
-        for (int i = 0; i < qtd && pertoDaBomba < 4 && invasores.size() < 8; i++) {
+        for (int i = 0; i < qtd && pertoDaBomba < 4 && invasores.size() < limiteInvasores(); i++) {
             BlockPos pos = posicaoPerto(mundo, centro, 3, 7);
             Entity e = Invasor.TIPO.spawn(mundo, pos, SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {
@@ -478,7 +479,7 @@ public final class Incursao {
             return e == null || !e.isAlive();
         });
         EntityType<?>[] tipos = {Invasor.TIPO};
-        for (int i = 0; i < 3 && invasores.size() < 8; i++) {
+        for (int i = 0; i < 3 && invasores.size() < limiteInvasores(); i++) {
             EntityType<?> tipo = tipos[mundo.random.nextInt(tipos.length)];
             Entity e = tipo.spawn(mundo, posicaoPerto(mundo, p.getBlockPos(), 12, 24), SpawnReason.EVENT);
             if (e instanceof MobEntity mob) {
