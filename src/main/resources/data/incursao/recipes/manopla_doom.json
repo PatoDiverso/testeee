@@ -1,0 +1,1 @@
+{"type": "minecraft:crafting_shaped", "pattern": ["III", "INI", " I "], "key": {"I": {"item": "minecraft:iron_ingot"}, "N": {"item": "minecraft:nether_star"}}, "result": {"item": "incursao:manopla_doom"}}
