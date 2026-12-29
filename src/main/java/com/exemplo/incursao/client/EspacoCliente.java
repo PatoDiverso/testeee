@@ -205,9 +205,9 @@ final class EspacoCliente {
                 Colisao.clarao(b, m, o, 110 * k * (choque - 70) / 70, (choque - 70) / 70f);
             }
         } else if (vitoria >= 0) {
-            int inimigas = IncursaoClient.terras - 1;
-            if (Feixe.atacou) inimigas = Math.min(2, inimigas);
-            for (int i = 0; i < inimigas; i++) {
+            int quantas = IncursaoClient.terras - 1;
+            if (Feixe.atacou) quantas = Math.min(2, quantas);
+            for (int i = 0; i < quantas; i++) {
                 if (Feixe.morta(i)) continue;
                 Vec3d rel = Cosmos.outra(Colisao.ondeExplodiu, i, IncursaoClient.terras).pos().subtract(cam); // onde ela estava
                 float k = (float) Math.min(1, 90 / rel.length());
