@@ -152,6 +152,7 @@ public final class MagnetoVfx {
                     Vector3f mao = rel(pos.add(0, 1.35, 0).add(olhar.multiply(0.7)), cam);
                     List<Entity> alvos = ctx.world().getOtherEntities(p, new Box(pos, pos).expand(16),
                             x -> x instanceof Monster && x.isAlive());
+                    alvos.sort(java.util.Comparator.comparingDouble(p::squaredDistanceTo));
                     int lim = Math.min(3, alvos.size());
                     for (int i = 0; i < lim; i++) {
                         Vector3f alvoRel = rel(alvos.get(i).getLerpedPos(delta).add(0, 1.0, 0), cam);

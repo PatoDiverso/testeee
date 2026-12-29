@@ -18,6 +18,8 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleTypes;
@@ -34,6 +36,7 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,6 +150,10 @@ public final class MagnetoPoderes {
             p.sendMessage(Text.literal("§7Recarregando: " + ((quando[id] - agora) / 20 + 1) + " s"), true);
             return;
         }
+        if (id == 2 && inimigos(p, 16).isEmpty()) { // não gasta a recarga sem alvo
+            p.sendMessage(Text.literal("§7Nenhum inimigo por perto."), true);
+            return;
+        }
         quando[id] = agora + RECARGA[id];
         float forca = 1f + e.carga / (float) CARGA_MAX;
         e.carga = 0;
@@ -221,6 +228,7 @@ public final class MagnetoPoderes {
     // 2: Prisão Magnética — suspende até 3 inimigos no ar ligados às mãos do Magneto, depois explode em repulsão
     private static IntPredicate prisaoMagnetica(ServerPlayerEntity p, float forca) {
         List<LivingEntity> presos = inimigos(p, 16);
+        presos.sort(Comparator.comparingDouble(p::squaredDistanceTo)); // os 3 mais próximos
         if (presos.size() > 3) presos = new ArrayList<>(presos.subList(0, 3));
         List<LivingEntity> alvos = presos;
         return t -> {
@@ -250,42 +258,58 @@ public final class MagnetoPoderes {
         };
     }
 
-    // 3: Chuva de Metal — prepara fragmentos metálicos ao redor e dispara contra múltiplos alvos
+    // 3: Chuva de Metal — 4 saraivadas de ferro que caem sobre até 6 inimigos de uma vez
     private static IntPredicate chuvaDeMetal(ServerPlayerEntity p, float forca) {
         return t -> {
             if (t < 24) {
                 if (t % 6 == 0) som(p, SoundEvents.BLOCK_IRON_DOOR_CLOSE, 0.7f + t * 0.03f);
                 return false;
             }
-            if (t < 64 && (t - 24) % 4 == 0) {
+            // intervalo de 12 ticks: maior que a invulnerabilidade, então todo golpe conta
+            if (t <= 60 && (t - 24) % 12 == 0) {
                 List<LivingEntity> alvos = inimigos(p, 22);
-                int idx = (t - 24) / 4;
-                if (!alvos.isEmpty()) {
-                    LivingEntity alvo = alvos.get(idx % alvos.size());
-                    ferir(p, alvo, 6.5f * forca, 0.8);
+                alvos.sort(Comparator.comparingDouble(p::squaredDistanceTo));
+                for (LivingEntity alvo : alvos.subList(0, Math.min(6, alvos.size()))) {
+                    for (int i = 0; i < 6; i++) soltarBarra(p, alvo);
                     p.getServerWorld().spawnParticles(ParticleTypes.CRIT,
-                            alvo.getX(), alvo.getY() + 1.1, alvo.getZ(), 6, 0.3, 0.3, 0.3, 0.12);
-                    p.getServerWorld().spawnParticles(ROXO,
-                            alvo.getX(), alvo.getY() + 1.1, alvo.getZ(), 3, 0.2, 0.2, 0.2, 0);
+                            alvo.getX(), alvo.getY() + 1, alvo.getZ(), 8, 0.3, 0.3, 0.3, 0.15);
+                    ferir(p, alvo, 7f * forca, 0);
                 }
-                som(p, SoundEvents.ENTITY_IRON_GOLEM_HURT, 1.25f);
+                som(p, SoundEvents.BLOCK_ANVIL_LAND, 1.4f);
             }
             return t >= 72;
         };
     }
 
-    // 4: Manipulação Gravitacional Magnética — enorme esfera roxa/azul que atrai, levita e descarrega
+    /** Barra de ferro só de enfeite: não pode ser pega e some em 1 s. */
+    private static void soltarBarra(ServerPlayerEntity p, LivingEntity alvo) {
+        ItemEntity barra = new ItemEntity(p.getServerWorld(),
+                alvo.getX() + (p.getRandom().nextDouble() - 0.5) * 1.6,
+                alvo.getY() + 3 + p.getRandom().nextDouble() * 2,
+                alvo.getZ() + (p.getRandom().nextDouble() - 0.5) * 1.6,
+                new ItemStack(Items.IRON_INGOT), 0, -0.8, 0) {
+            @Override
+            public void tick() {
+                super.tick();
+                if (age > 20) discard();
+            }
+        };
+        barra.setPickupDelayInfinite(); // também impede que as barras se juntem numa pilha
+        p.getServerWorld().spawnEntity(barra);
+    }
+
+    // 4: Manipulação Gravitacional — prende os inimigos num anel no ar e esmaga todos no chão
     private static IntPredicate manipulacaoGravitacional(ServerPlayerEntity p, float forca) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 90, 1, false, false));
+        List<LivingEntity> esmagados = new ArrayList<>();
         return t -> {
-            Vec3d c = p.getPos().add(0, 1.5, 0);
             if (t < 70) {
-                boolean puxa = (t / 18) % 2 == 0;
                 for (LivingEntity e : inimigos(p, 14)) {
-                    Vec3d d = c.subtract(e.getPos());
-                    if (d.lengthSquared() < 1e-4) continue;
-                    Vec3d f = d.normalize().multiply(puxa ? 0.28 : -0.22);
-                    e.setVelocity(f.x, 0.26, f.z);
+                    double ang = t * 0.08 + (e.getId() % 12) * Math.PI / 6;
+                    Vec3d d = p.getPos().add(Math.cos(ang) * 3.5, 3, Math.sin(ang) * 3.5).subtract(e.getPos());
+                    Vec3d v = d.multiply(0.25);
+                    if (v.length() > 0.9) v = v.normalize().multiply(0.9);
+                    e.setVelocity(v);
                     e.velocityModified = true;
                     e.fallDistance = 0;
                     if (t % 14 == 0) ferir(p, e, 2.5f * forca, 0);
@@ -294,14 +318,19 @@ public final class MagnetoPoderes {
                 return false;
             }
             if (t == 70) {
-                for (LivingEntity e : inimigos(p, 14)) {
-                    Vec3d fora = e.getPos().subtract(p.getPos()).normalize();
-                    e.setVelocity(fora.x * 2.2 * forca, 0.9, fora.z * 2.2 * forca);
+                esmagados.addAll(inimigos(p, 14));
+                for (LivingEntity e : esmagados) {
+                    e.setVelocity(0, -1.6, 0);
                     e.velocityModified = true;
+                }
+                som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.7f);
+            }
+            if (t == 76) {
+                for (LivingEntity e : esmagados) {
+                    if (!e.isAlive() || e.getWorld() != p.getWorld()) continue;
+                    p.getServerWorld().spawnParticles(ParticleTypes.EXPLOSION, e.getX(), e.getY() + 0.3, e.getZ(), 1, 0, 0, 0, 0);
                     ferir(p, e, 16f * forca, 0);
                 }
-                p.getServerWorld().spawnParticles(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y, c.z, 1, 0, 0, 0, 0);
-                som(p, SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.7f);
                 som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.8f);
             }
             return t >= 92;
