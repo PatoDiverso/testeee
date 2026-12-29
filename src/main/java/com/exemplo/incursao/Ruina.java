@@ -261,6 +261,10 @@ final class Ruina {
         ServerWorld mundo = server.getOverworld();
         // a destruição pausa com o servidor vazio
         if (server.getPlayerManager().getPlayerList().isEmpty()) return;
+        if (mundo.getPlayers().isEmpty()) { // ninguém vendo: não gasta o servidor (lag no espaço)
+            if (!distantes.isEmpty()) soltarTudo(mundo);
+            return;
+        }
 
         if (descoberta != null && descoberta.isDone()) {
             noDisco = LongArrayList.wrap(descoberta.join());

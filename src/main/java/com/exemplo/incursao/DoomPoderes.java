@@ -122,7 +122,7 @@ public final class DoomPoderes {
             }
             default -> {
                 for (LivingEntity alvo : inimigos(w, p, 24)) {
-                    alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, 60, 1, false, false));
+                    alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, alvo instanceof PlayerEntity ? 20 : 60, 1, false, false));
                     alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, 200, 1, false, false));
                     raio(w, alvo);
                     ferir(w, p, alvo, 20);
@@ -175,7 +175,9 @@ public final class DoomPoderes {
     }
 
     private static void ferir(ServerWorld w, PlayerEntity p, LivingEntity alvo, float dano) {
-        alvo.damage(w.getDamageSources().indirectMagic(p, p), dano);
+        // magia ignora armadura: em jogadores vira golpe comum
+        alvo.damage(alvo instanceof PlayerEntity ? w.getDamageSources().playerAttack(p)
+                : w.getDamageSources().indirectMagic(p, p), Pvp.dano(alvo, dano));
     }
 
     private static void raio(ServerWorld w, LivingEntity alvo) {

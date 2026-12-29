@@ -113,6 +113,7 @@ final class EspacoCliente {
         if (choque >= 0 && choque < Colisao.QUEBRA)
             for (Vec3d pos : inimigas) todos.add(new Cosmos.Corpo("", pos, 300, 1));
         Feixe.encolher(todos);
+        if (IncursaoClient.sobrou) todos.add(Cosmos.outra(1));
         if (vitoria >= 0 || choque >= Colisao.QUEBRA) todos.removeIf(c -> c.nome().equals("Lua deles"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {

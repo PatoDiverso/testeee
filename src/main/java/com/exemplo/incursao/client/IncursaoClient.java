@@ -10,7 +10,7 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     static int terras = 2; // quantas Terras há na incursão
-    static boolean depois, semTerra;
+    static boolean depois, semTerra, sobrou;
     static final int CHEGADA = 120; // ticks da fenda até a outra Terra aparecer inteira
     static int surgindo = CHEGADA;
 
@@ -69,8 +69,9 @@ public class IncursaoClient implements ClientModInitializer {
                 } else if (p == 4 || p == 5) { // restaurada, ou achada em outro universo
                     if (p == 5 && semTerra) Salto.chegar();
                     if (p == 4 || semTerra) Colisao.limpar();
-                    semTerra = false;
+                    semTerra = sobrou = false;
                 }
+                else if (p == 8) sobrou = true; // a Terra deles continua no céu
                 else if (p == 2) Colisao.choque = 0;
                 else {
                     depois = p > 1;
@@ -86,7 +87,7 @@ public class IncursaoClient implements ClientModInitializer {
             terras = 2;
             Feixe.atacou = false;
             Feixe.destruidas = 0;
-            depois = semTerra = false;
+            depois = semTerra = sobrou = false;
             Colisao.limpar();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {

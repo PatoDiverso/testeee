@@ -268,7 +268,7 @@ final class Poderes {
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano) {
-        e.damage(p.getDamageSources().playerAttack(p), dano);
+        e.damage(p.getDamageSources().playerAttack(p), Pvp.dano(e, dano));
     }
 
     private static void som(ServerPlayerEntity p, SoundEvent s) {

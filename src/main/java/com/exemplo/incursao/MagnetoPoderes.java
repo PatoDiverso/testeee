@@ -205,8 +205,7 @@ public final class MagnetoPoderes {
                     if (e.getPos().squaredDistanceTo(foco) < 16) {
                         // o dano vem antes: o recuo dele cortaria o arremesso pela metade
                         if (e instanceof LivingEntity l) ferir(p, l, 6f * forca, 0);
-                        e.setVelocity(chute);
-                        e.velocityModified = true;
+                        Pvp.lancar(e, chute.x, chute.y, chute.z);
                     }
                 }
                 som(p, SoundEvents.BLOCK_ANVIL_LAND, 0.65f);
@@ -226,7 +225,7 @@ public final class MagnetoPoderes {
                     Vec3d fora = e.getPos().subtract(c);
                     if (fora.lengthSquared() < 1e-4) fora = p.getRotationVector();
                     fora = fora.normalize();
-                    e.setVelocity(fora.x * 3.0 * forca, 0.55, fora.z * 3.0 * forca);
+                    Pvp.lancar(e, fora.x * 3.0 * forca, 0.55, fora.z * 3.0 * forca);
                     e.velocityModified = true;
                     if (e instanceof LivingEntity l && ehInimigo(p, l)) {
                         ferir(p, l, 8f * forca, 0);
@@ -275,7 +274,7 @@ public final class MagnetoPoderes {
                 for (LivingEntity e : alvos) {
                     if (!e.isAlive()) continue;
                     Vec3d fora = e.getPos().subtract(p.getPos()).normalize();
-                    e.setVelocity(fora.x * 2.1 * forca, 0.65, fora.z * 2.1 * forca);
+                    Pvp.lancar(e, fora.x * 2.1 * forca, 0.65, fora.z * 2.1 * forca);
                     e.velocityModified = true;
                     ferir(p, e, 10f * forca, 0);
                     relampago(p, e);
@@ -410,7 +409,7 @@ public final class MagnetoPoderes {
                     Vec3d fora = e.getPos().subtract(p.getPos());
                     if (fora.lengthSquared() < 1e-4) fora = p.getRotationVector();
                     fora = fora.normalize();
-                    e.setVelocity(fora.x * 2.8 * forca, 1.0, fora.z * 2.8 * forca);
+                    Pvp.lancar(e, fora.x * 2.8 * forca, 1.0, fora.z * 2.8 * forca);
                     e.velocityModified = true;
                     if (e instanceof LivingEntity l && ehInimigo(p, l)) {
                         ferir(p, l, 32f * forca, 0);
@@ -446,7 +445,7 @@ public final class MagnetoPoderes {
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano, double knock) {
         Vec3d arremesso = e.getVelocity();
         // 1,25x contra mobs; contra jogadores o dano fica igual, para o PvP não virar golpe único
-        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), e instanceof PlayerEntity ? dano : dano * 1.25f);
+        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), e instanceof PlayerEntity ? Pvp.dano(e, dano) : dano * 1.25f);
         e.setVelocity(arremesso); // o recuo do dano cortava o arremesso pela metade
         e.velocityModified = true;
         if (knock > 0) {

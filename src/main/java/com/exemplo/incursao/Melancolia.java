@@ -232,6 +232,7 @@ final class Melancolia {
                     chefeVeio = true;
                     if (chefe instanceof Invasor inv) inv.definirSkinJogador(p.getUuid());
                     chefe.setCustomNameVisible(true);
+                    chefe.setGlowing(true);
                     chefe.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(150);
                     chefe.setHealth(150);
                     chefe.equipStack(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
@@ -246,7 +247,6 @@ final class Melancolia {
         Entity e = tipo.spawn(mundo, Incursao.posicaoPerto(mundo, p.getBlockPos(), 8, 16), SpawnReason.EVENT);
         if (!(e instanceof MobEntity mob)) return null;
         mob.setCustomName(Text.literal(nome));
-        mob.setGlowing(true);
         mob.setTarget(p);
         inimigos.add(mob.getUuid());
         return mob;

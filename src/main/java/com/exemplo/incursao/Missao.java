@@ -196,6 +196,8 @@ public final class Missao {
 
     static boolean aberta() { return aberta; }
 
+    static BlockPos moradia(MinecraftServer server) { return base(server.getWorld(OUTRA), 0); }
+
     static BlockPos chegarNaOutra(ServerPlayerEntity p, int terra) {
         ServerWorld la = p.server.getWorld(OUTRA);
         preparar(la, terra);
@@ -219,6 +221,10 @@ public final class Missao {
         ServerWorld aqui = server.getOverworld(), la = server.getWorld(OUTRA);
         if (la == null) return;
         relogio++;
+        if (Incursao.moraNaOutra()) { // moram aqui, junto com os inimigos
+            if (relogio % 600 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
+            return;
+        }
         if (!aberta) { // ninguém fica preso do outro lado (nem após reiniciar o jogo)
             for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
                 if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
@@ -261,7 +267,7 @@ public final class Missao {
     }
 
     private static void guardar(ServerWorld la, ServerPlayerEntity p) {
-        if (!Paz.hostis()) return;
+        if (!Paz.hostis() && !Incursao.moraNaOutra()) return;
         guardas.removeIf(id -> la.getEntity(id) == null);
         for (int i = 0; i < 3 && guardas.size() < 7; i++) {
             EntityType<?> tipo = Invasor.TIPO;

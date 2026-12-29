@@ -76,7 +76,6 @@ final class Guerra {
         v.addCommandTag(TAG);
         v.addCommandTag(TIME + terra);
         v.setCustomName(Text.literal("§cSoldado da Terra " + (terra + 2)));
-        v.setGlowing(true);
         v.equipStack(EquipmentSlot.MAINHAND, new ItemStack(k == 0 ? Items.IRON_SWORD : Items.BOW));
         v.setEquipmentDropChance(EquipmentSlot.MAINHAND, 0f);
         LightningEntity raio = EntityType.LIGHTNING_BOLT.create(mundo);

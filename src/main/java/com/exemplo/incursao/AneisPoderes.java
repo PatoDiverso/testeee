@@ -318,7 +318,7 @@ public final class AneisPoderes {
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano, double forca) {
-        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), dano);
+        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), Pvp.dano(e, dano));
         if (forca > 0) {
             e.takeKnockback(forca, p.getX() - e.getX(), p.getZ() - e.getZ());
             e.velocityModified = true;
