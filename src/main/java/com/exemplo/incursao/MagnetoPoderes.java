@@ -8,6 +8,8 @@ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.LightningEntity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -39,8 +41,10 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntPredicate;
 
@@ -63,7 +67,7 @@ public final class MagnetoPoderes {
     static final DustParticleEffect ROXO = new DustParticleEffect(new Vector3f(0.72f, 0.25f, 1.0f), 1.3f);
     static final DustParticleEffect AZUL = new DustParticleEffect(new Vector3f(0.28f, 0.72f, 1.0f), 1.3f);
 
-    private static final int[] RECARGA = {120, 140, 240, 280, 440, 1800}; // ticks
+    private static final int[] RECARGA = {60, 70, 120, 140, 220, 900}; // ticks
     private static final int CARGA_MAX = 60;
 
     private static final class Estado {
@@ -75,6 +79,7 @@ public final class MagnetoPoderes {
     private static final Map<UUID, Estado> estados = new HashMap<>();
     private static final Map<UUID, int[]> livre = new HashMap<>();
     private static final List<Acao> acoes = new ArrayList<>();
+    private static final Set<UUID> disparar = new HashSet<>(); // apertou de novo no Controle Magnético
 
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "luvas_magneto"), LUVAS_MAGNETO);
@@ -144,7 +149,11 @@ public final class MagnetoPoderes {
 
     private static void usar(ServerPlayerEntity p, Estado e) {
         int id = e.poder;
-        if (acoes.stream().anyMatch(a -> a.p == p)) return;
+        for (Acao a : acoes) {
+            if (a.p != p) continue;
+            if (id == 0 && a.tipo == 0) disparar.add(p.getUuid());
+            return;
+        }
         int agora = p.getServer().getTicks();
         int[] quando = livre.computeIfAbsent(p.getUuid(), k -> new int[RECARGA.length]);
         if (quando[id] > agora) {
@@ -173,9 +182,11 @@ public final class MagnetoPoderes {
 
     // 0: Controle Magnético — atrai e levita itens/projéteis e inimigos metálicos à frente do jogador
     private static IntPredicate controleMagnetico(ServerPlayerEntity p, float forca) {
+        disparar.remove(p.getUuid());
         return t -> {
+            boolean lancar = t == 55 || (t >= 5 && disparar.remove(p.getUuid()));
             Vec3d foco = p.getEyePos().add(p.getRotationVector().multiply(4.2));
-            for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(10 * forca),
+            for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(15 * forca),
                     x -> agarravel(p, x))) {
                 Vec3d dir = foco.subtract(e.getPos());
                 if (dir.length() > 0.6) {
@@ -187,9 +198,9 @@ public final class MagnetoPoderes {
             if (t % 5 == 0) {
                 p.getServerWorld().spawnParticles(t % 10 == 0 ? ROXO : AZUL, foco.x, foco.y, foco.z, 4, 0.6, 0.6, 0.6, 0);
             }
-            if (t == 55) {
+            if (lancar) {
                 Vec3d chute = p.getRotationVector().multiply(2.5 * forca).add(0, 0.9, 0);
-                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(10),
+                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(15),
                         x -> agarravel(p, x))) {
                     if (e.getPos().squaredDistanceTo(foco) < 16) {
                         // o dano vem antes: o recuo dele cortaria o arremesso pela metade
@@ -200,7 +211,7 @@ public final class MagnetoPoderes {
                 }
                 som(p, SoundEvents.BLOCK_ANVIL_LAND, 0.65f);
             }
-            return t >= 60;
+            return lancar;
         };
     }
 
@@ -209,21 +220,35 @@ public final class MagnetoPoderes {
         return t -> {
             if (t == 4) {
                 Vec3d c = p.getPos();
-                double raio = 9.0 * forca;
+                double raio = 14.0 * forca;
                 for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(raio),
                         x -> x != p && x.isAlive() && (x instanceof ProjectileEntity || x instanceof ItemEntity || ehInimigo(p, x)))) {
                     Vec3d fora = e.getPos().subtract(c);
                     if (fora.lengthSquared() < 1e-4) fora = p.getRotationVector();
                     fora = fora.normalize();
-                    e.setVelocity(fora.x * 1.9 * forca, 0.55, fora.z * 1.9 * forca);
+                    e.setVelocity(fora.x * 3.0 * forca, 0.55, fora.z * 3.0 * forca);
                     e.velocityModified = true;
-                    if (e instanceof LivingEntity l && ehInimigo(p, l)) ferir(p, l, 8f * forca, 0);
+                    if (e instanceof LivingEntity l && ehInimigo(p, l)) {
+                        ferir(p, l, 8f * forca, 0);
+                        relampago(p, l);
+                    }
                 }
                 p.getServerWorld().spawnParticles(ParticleTypes.SONIC_BOOM, p.getX(), p.getY() + 1, p.getZ(), 1, 0, 0, 0, 0);
                 som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.85f);
                 som(p, SoundEvents.BLOCK_BEACON_DEACTIVATE, 1.3f);
             }
-            return t >= 26;
+            if (t > 4) { // o campo continua ativo e devolve o que vier na sua direção
+                for (ProjectileEntity tiro : p.getServerWorld().getEntitiesByClass(ProjectileEntity.class,
+                        p.getBoundingBox().expand(6), x -> x.isAlive() && x.getOwner() != p)) {
+                    Vec3d v = tiro.getVelocity();
+                    if (v.dotProduct(tiro.getPos().subtract(p.getPos())) >= 0) continue;
+                    tiro.setOwner(p);
+                    tiro.setVelocity(v.multiply(-1.5));
+                    tiro.velocityModified = true;
+                    som(p, SoundEvents.ITEM_SHIELD_BLOCK, 1.5f);
+                }
+            }
+            return t >= 60;
         };
     }
 
@@ -231,14 +256,14 @@ public final class MagnetoPoderes {
     private static IntPredicate prisaoMagnetica(ServerPlayerEntity p, float forca) {
         List<LivingEntity> presos = inimigos(p, 16);
         presos.sort(Comparator.comparingDouble(p::squaredDistanceTo)); // os 3 mais próximos
-        if (presos.size() > 3) presos = new ArrayList<>(presos.subList(0, 3));
+        if (presos.size() > 6) presos = new ArrayList<>(presos.subList(0, 6));
         List<LivingEntity> alvos = presos;
         return t -> {
             Vec3d base = p.getEyePos().add(p.getRotationVector().multiply(4.5)).add(0, 1.2, 0);
             for (int i = 0; i < alvos.size(); i++) {
                 LivingEntity e = alvos.get(i);
                 if (!e.isAlive() || e.getWorld() != p.getWorld()) continue;
-                Vec3d alvoPos = base.add((i - 1) * 1.8, Math.sin(t * 0.18 + i) * 0.35, 0);
+                Vec3d alvoPos = base.add((i - (alvos.size() - 1) / 2.0) * 1.8, Math.sin(t * 0.18 + i) * 0.35, 0);
                 Vec3d dir = alvoPos.subtract(e.getPos());
                 e.setVelocity(dir.multiply(0.32));
                 e.velocityModified = true;
@@ -253,6 +278,7 @@ public final class MagnetoPoderes {
                     e.setVelocity(fora.x * 2.1 * forca, 0.65, fora.z * 2.1 * forca);
                     e.velocityModified = true;
                     ferir(p, e, 10f * forca, 0);
+                    relampago(p, e);
                 }
                 som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 1.0f);
             }
@@ -271,11 +297,12 @@ public final class MagnetoPoderes {
             if (t <= 60 && (t - 24) % 12 == 0) {
                 List<LivingEntity> alvos = inimigos(p, 22);
                 alvos.sort(Comparator.comparingDouble(p::squaredDistanceTo));
-                for (LivingEntity alvo : alvos.subList(0, Math.min(6, alvos.size()))) {
+                for (LivingEntity alvo : alvos.subList(0, Math.min(12, alvos.size()))) {
                     for (int i = 0; i < 6; i++) soltarBarra(p, alvo);
                     p.getServerWorld().spawnParticles(ParticleTypes.CRIT,
                             alvo.getX(), alvo.getY() + 1, alvo.getZ(), 8, 0.3, 0.3, 0.3, 0.15);
                     ferir(p, alvo, 7f * forca, 0);
+                    if (t == 60) relampago(p, alvo);
                 }
                 som(p, SoundEvents.BLOCK_ANVIL_LAND, 1.4f);
             }
@@ -332,6 +359,7 @@ public final class MagnetoPoderes {
                     if (!e.isAlive() || e.getWorld() != p.getWorld()) continue;
                     p.getServerWorld().spawnParticles(ParticleTypes.EXPLOSION, e.getX(), e.getY() + 0.3, e.getZ(), 1, 0, 0, 0, 0);
                     ferir(p, e, 16f * forca, 0);
+                    relampago(p, e);
                 }
                 som(p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.8f);
             }
@@ -354,7 +382,7 @@ public final class MagnetoPoderes {
                     p.setVelocity(0, 0, 0);
                     p.velocityModified = true;
                 }
-                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(18),
+                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(27),
                         x -> x != p && x.isAlive() && (x instanceof ItemEntity || ehInimigo(p, x)))) {
                     double ang = t * 0.06 + (e.getId() % 12) * Math.PI / 6;
                     Vec3d orbita = c.add(Math.cos(ang) * 7.5, 2.2 + Math.sin(t * 0.1 + e.getId()) * 0.8, Math.sin(ang) * 7.5);
@@ -375,14 +403,17 @@ public final class MagnetoPoderes {
                     p.getServer().getPlayerManager().broadcast(
                             Text.literal("§5O Domínio Magnético ajudou os Dez Anéis: +1 minuto!"), false);
                 }
-                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(22),
+                for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(33),
                         x -> x != p && x.isAlive() && (x instanceof ItemEntity || ehInimigo(p, x)))) {
                     Vec3d fora = e.getPos().subtract(p.getPos());
                     if (fora.lengthSquared() < 1e-4) fora = p.getRotationVector();
                     fora = fora.normalize();
                     e.setVelocity(fora.x * 2.8 * forca, 1.0, fora.z * 2.8 * forca);
                     e.velocityModified = true;
-                    if (e instanceof LivingEntity l && ehInimigo(p, l)) ferir(p, l, 32f * forca, 0);
+                    if (e instanceof LivingEntity l && ehInimigo(p, l)) {
+                        ferir(p, l, 32f * forca, 0);
+                        relampago(p, l);
+                    }
                 }
                 p.getServerWorld().spawnParticles(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y, c.z, 2, 1.5, 1, 1.5, 0);
                 p.getServerWorld().spawnParticles(ParticleTypes.FLASH, c.x, c.y, c.z, 1, 0, 0, 0, 0);
@@ -406,16 +437,29 @@ public final class MagnetoPoderes {
     }
 
     private static List<LivingEntity> inimigos(ServerPlayerEntity p, double raio) {
-        return p.getServerWorld().getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(raio),
+        return p.getServerWorld().getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(raio * 1.5),
                 e -> e.isAlive() && ehInimigo(p, e));
     }
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano, double knock) {
-        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), dano);
+        Vec3d arremesso = e.getVelocity();
+        // 2,5x contra mobs; contra jogadores o dano fica igual, para o PvP não virar golpe único
+        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), e instanceof PlayerEntity ? dano : dano * 2.5f);
+        e.setVelocity(arremesso); // o recuo do dano cortava o arremesso pela metade
+        e.velocityModified = true;
         if (knock > 0) {
             e.takeKnockback(knock, p.getX() - e.getX(), p.getZ() - e.getZ());
             e.velocityModified = true;
         }
+    }
+
+    /** Só visual: não queima nem causa dano. */
+    private static void relampago(ServerPlayerEntity p, LivingEntity e) {
+        LightningEntity raio = EntityType.LIGHTNING_BOLT.create(p.getServerWorld());
+        if (raio == null) return;
+        raio.refreshPositionAfterTeleport(e.getPos());
+        raio.setCosmetic(true);
+        p.getServerWorld().spawnEntity(raio);
     }
 
     private static void enviarVfx(ServerPlayerEntity p, int tipo, boolean iniciar) {

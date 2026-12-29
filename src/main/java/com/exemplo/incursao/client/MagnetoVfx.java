@@ -52,7 +52,7 @@ public final class MagnetoVfx {
             this.tipo = tipo;
             this.duracao = switch (tipo) {
                 case 0 -> 62;  // Controle Magnético
-                case 1 -> 28;  // Campo de Repulsão
+                case 1 -> 62;  // Campo de Repulsão
                 case 2 -> 72;  // Prisão Magnética
                 case 3 -> 74;  // Chuva de Metal
                 case 4 -> 94;  // Manipulação Gravitacional
@@ -150,10 +150,10 @@ public final class MagnetoVfx {
                 }
                 case 2 -> { // Prisão Magnética: feixes das mãos aos inimigos suspensos
                     Vector3f mao = rel(pos.add(0, 1.35, 0).add(olhar.multiply(0.7)), cam);
-                    List<Entity> alvos = ctx.world().getOtherEntities(p, new Box(pos, pos).expand(16),
+                    List<Entity> alvos = ctx.world().getOtherEntities(p, new Box(pos, pos).expand(24),
                             x -> x instanceof Monster && x.isAlive());
                     alvos.sort(java.util.Comparator.comparingDouble(p::squaredDistanceTo));
-                    int lim = Math.min(3, alvos.size());
+                    int lim = Math.min(6, alvos.size());
                     for (int i = 0; i < lim; i++) {
                         Vector3f alvoRel = rel(alvos.get(i).getLerpedPos(delta).add(0, 1.0, 0), cam);
                         arcoMagnetico(b, mat, mao, alvoRel, 0.08f, t + i * 7, 0.85f);
@@ -210,6 +210,7 @@ public final class MagnetoVfx {
                     }
                 }
             }
+            extras(ctx, b, mat, cam, p, delta, t, e.tipo);
         }
 
         tess.draw();
@@ -217,6 +218,75 @@ public final class MagnetoVfx {
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);
+    }
+
+    /** Camada extra de cada ataque: arcos, gaiolas, portais e ondas no chão. */
+    private static void extras(WorldRenderContext ctx, BufferBuilder b, Matrix4f mat, Vec3d cam,
+                               PlayerEntity p, float delta, float t, int tipo) {
+        Vec3d pos = p.getLerpedPos(delta);
+        Vec3d mao = pos.add(0, 1.35, 0).add(p.getRotationVec(delta).multiply(0.7));
+        Vec3d centro = pos.add(0, 1.3, 0);
+        Vector3f cima = new Vector3f(0, 1, 0);
+        List<Entity> alvos = ctx.world().getOtherEntities(p, new Box(pos, pos).expand(24),
+                x -> x instanceof Monster && x.isAlive());
+        alvos.sort(java.util.Comparator.comparingDouble(p::squaredDistanceTo));
+        if (alvos.size() > 12) alvos = alvos.subList(0, 12);
+
+        switch (tipo) {
+            case 0 -> { // arcos das mãos até o que está agarrado
+                Vec3d foco = pos.add(0, 1.45, 0).add(p.getRotationVec(delta).multiply(4.2));
+                for (Entity a : alvos)
+                    if (a.squaredDistanceTo(foco) < 25)
+                        arcoMagnetico(b, mat, rel(mao, cam), rel(a.getLerpedPos(delta).add(0, 1, 0), cam), 0.07f, t + a.getId(), 0.9f);
+            }
+            case 1 -> { // cúpula que fica enquanto o campo devolve projéteis
+                float raio = Math.min(6f, t * 0.8f), alfa = Math.min(0.8f, (62 - t) / 20f);
+                if (alfa <= 0) return;
+                for (int i = 0; i < 5; i++) {
+                    float h = i / 5f;
+                    AneisVfx.anelLuminoso(b, mat, rel(pos.add(0, h * raio, 0), cam), cima,
+                            raio * (float) Math.sqrt(1 - h * h), 0.09f, i % 2 == 0 ? ROXO : AZUL, alfa);
+                }
+            }
+            case 2 -> { // gaiola de três aros girando em cada preso
+                for (Entity a : alvos.subList(0, Math.min(6, alvos.size()))) {
+                    Vector3f c = rel(a.getLerpedPos(delta).add(0, 1, 0), cam);
+                    float g = t * 0.15f;
+                    AneisVfx.anelLuminoso(b, mat, c, new Vector3f((float) Math.cos(g), 0, (float) Math.sin(g)), 1.2f, 0.07f, ROXO, 0.85f);
+                    AneisVfx.anelLuminoso(b, mat, c, new Vector3f((float) -Math.sin(g), 0, (float) Math.cos(g)), 1.2f, 0.07f, AZUL, 0.85f);
+                    AneisVfx.anelLuminoso(b, mat, c, cima, 1.2f, 0.07f, BRANCO, 0.6f);
+                }
+            }
+            case 3 -> { // portal de metal sobre cada alvo
+                if (t < 12) return;
+                for (Entity a : alvos) {
+                    Vector3f c = rel(a.getLerpedPos(delta).add(0, 5, 0), cam);
+                    AneisVfx.anelLuminoso(b, mat, c, cima, 1.4f, 0.18f, ROXO, 0.75f);
+                    fragmentosMetal(b, mat, c, 5, 1.1f, t * 0.3f, 0.25f, 0.9f);
+                }
+            }
+            case 4 -> { // arcos do centro até os presos e rachaduras no esmagamento
+                if (t < 70) {
+                    for (Entity a : alvos)
+                        if (a.squaredDistanceTo(p) < 196)
+                            arcoMagnetico(b, mat, rel(centro, cam), rel(a.getLerpedPos(delta).add(0, 1, 0), cam), 0.06f, t + a.getId(), 0.7f);
+                } else {
+                    float f = (t - 70) / 24f;
+                    for (int i = 1; i <= 3; i++)
+                        AneisVfx.anelLuminoso(b, mat, rel(pos.add(0, 0.1, 0), cam), cima, i * 1.5f + f * 9f, 0.3f,
+                                i % 2 == 0 ? AZUL : ROXO, Math.max(0f, 1f - f));
+                }
+            }
+            case 5 -> { // arcos até os orbitando e coluna de energia na explosão
+                if (t < 85) {
+                    for (Entity a : alvos)
+                        arcoMagnetico(b, mat, rel(centro, cam), rel(a.getLerpedPos(delta).add(0, 1, 0), cam), 0.1f, t + a.getId(), 0.8f);
+                } else {
+                    float alfa = Math.max(0f, 1f - (t - 85) / 40f);
+                    if (alfa > 0) arcoMagnetico(b, mat, rel(pos, cam), rel(pos.add(0, 60, 0), cam), 1.2f, t, alfa);
+                }
+            }
+        }
     }
 
     /** Fragmentos metálicos alongados flutuando em órbita com brilho azul/roxo nas bordas. */
