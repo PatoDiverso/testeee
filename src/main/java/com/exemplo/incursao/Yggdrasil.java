@@ -38,8 +38,8 @@ final class Yggdrasil {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             ServerWorld w = server.getWorld(ARQUIVO);
             if (w == null || w.getPlayers().isEmpty()) return;
-            long limite = System.nanoTime() + 12_000_000L; // no máximo ~12 ms por tick
-            int visao = server.getPlayerManager().getViewDistance();
+            long limite = System.nanoTime() + 4_000_000L; // no máximo ~4 ms por tick para não congelar ao chegar
+            int visao = Math.min(server.getPlayerManager().getViewDistance(), 6);
             for (ServerPlayerEntity p : w.getPlayers()) construirPerto(w, p, visao, limite);
             if (server.getTicks() % 4 == 0)
                 for (ServerPlayerEntity p : w.getPlayers()) energia(w, p);

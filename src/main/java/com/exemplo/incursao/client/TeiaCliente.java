@@ -23,6 +23,10 @@ import net.minecraft.text.Text;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
 final class TeiaCliente {
     // a ordem precisa ser a mesma de Teia
     static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia"};
@@ -32,6 +36,8 @@ final class TeiaCliente {
     private static double corda;
     private static int tempo;
     private static boolean antes;
+    private static final Map<UUID, Vec3d> BALANCOS_OUTROS = new HashMap<>();
+    private static boolean temPoderAranha;
 
     static void registrar() {
         ClientTickEvents.END_CLIENT_TICK.register(TeiaCliente::tick);
@@ -45,6 +51,24 @@ final class TeiaCliente {
                 System.arraycopy(v, 2, recargas, 0, 5);
             });
         });
+        ClientPlayNetworking.registerGlobalReceiver(Teia.BALANCO_SYNC, (client, handler, buf, sender) -> {
+            UUID dono = buf.readUuid();
+            boolean ativa = buf.readBoolean();
+            Vec3d ponto = ativa ? new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble()) : null;
+            client.execute(() -> {
+                if (ativa && ponto != null) BALANCOS_OUTROS.put(dono, ponto);
+                else BALANCOS_OUTROS.remove(dono);
+            });
+        });
+        ClientPlayNetworking.registerGlobalReceiver(com.exemplo.incursao.AranhaPoderes.SYNC, (client, handler, buf, sender) -> {
+            boolean tem = buf.readBoolean();
+            client.execute(() -> temPoderAranha = tem);
+        });
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT
+                .register((handler, client) -> {
+                    BALANCOS_OUTROS.clear();
+                    temPoderAranha = false;
+                });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
         TrinketRendererRegistry.registerRenderer(Teia.LUVA_TEIA, (stack, slot, modelo, matrizes, consumidores, luz,
                 entidade, a, b, c, d, e, f) -> {
@@ -71,6 +95,19 @@ final class TeiaCliente {
         boolean pode = client.currentScreen == null && p.getMainHandStack().isEmpty() && p.isAlive()
                 && !p.isSpectator() && Teia.equipado(p);
 
+        // Escalar paredes: só para quem adquiriu os poderes biológicos do Homem-Aranha (Aranha Radioativa)
+        if (temPoderAranha && p.isAlive() && !p.isSpectator() && !p.hasVehicle()
+                && !p.getAbilities().flying && p.horizontalCollision) {
+            Vec3d vel = p.getVelocity();
+            if (p.isSneaking()) {
+                p.setVelocity(vel.x * 0.5, 0.0, vel.z * 0.5); // gruda na parede parado
+                p.fallDistance = 0f;
+            } else if (p.input.pressingForward || p.input.jumping) {
+                p.setVelocity(vel.x, Math.max(vel.y, 0.24), vel.z); // sobe a parede
+                p.fallDistance = 0f;
+            }
+        }
+
         if (ancora != null) {
             tempo++;
             if (!pode || !apertado || poder != 0 || p.hasVehicle() || (tempo > 10 && p.isOnGround())) soltar(p);
@@ -96,6 +133,7 @@ final class TeiaCliente {
         if (p.isOnGround()) p.setVelocity(p.getVelocity().add(0, 0.6, 0));
         p.playSound(SoundEvents.ENTITY_FISHING_BOBBER_THROW, 1f, 0.6f);
         enviar(2);
+        enviarBalanco(true, ancora);
     }
 
     /** Pêndulo: a corda não estica, então só sobra a velocidade em volta do ponto preso. */
@@ -120,17 +158,56 @@ final class TeiaCliente {
         ancora = null;
         if (!p.isOnGround()) p.setVelocity(p.getVelocity().multiply(1.1).add(0, 0.25, 0)); // impulso ao soltar
         if (Teia.equipado(p)) enviar(2);
+        enviarBalanco(false, Vec3d.ZERO);
+    }
+
+    private static void enviarBalanco(boolean ativa, Vec3d ponto) {
+        PacketByteBuf buf = PacketByteBufs.create();
+        buf.writeBoolean(ativa);
+        if (ativa) {
+            buf.writeDouble(ponto.x);
+            buf.writeDouble(ponto.y);
+            buf.writeDouble(ponto.z);
+        }
+        ClientPlayNetworking.send(Teia.BALANCO_SYNC, buf);
     }
 
     private static void desenharTeia(WorldRenderContext ctx) {
-        var p = MinecraftClient.getInstance().player;
-        if (ancora == null || p == null || ctx.consumers() == null) return;
+        var mc = MinecraftClient.getInstance();
+        var p = mc.player;
+        if (p == null || ctx.consumers() == null) return;
+        if (ancora == null && BALANCOS_OUTROS.isEmpty()) return;
         Vec3d camera = ctx.camera().getPos();
-        Vec3d mao = p.getLerpedPos(ctx.tickDelta()).add(0, 1.1, 0)
-                .add(Vec3d.fromPolar(0, p.getYaw() + 90).multiply(0.35)).subtract(camera);
-        Vec3d fim = ancora.subtract(camera);
-        TelaMachado.faixa(ctx.consumers().getBuffer(RenderLayer.getLightning()), ctx.matrixStack().peek().getPositionMatrix(),
-                mao, fim, fim.subtract(mao).crossProduct(mao).normalize().multiply(0.025), 0xFFFFFF, 220);
+        var vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
+        var mat = ctx.matrixStack().peek().getPositionMatrix();
+
+        // Sua própria teia de balanço
+        if (ancora != null) {
+            desenharFio(vc, mat, p, ancora, camera, ctx.tickDelta());
+        }
+        // Teia de balanço dos OUTROS jogadores no multiplayer
+        if (mc.world != null && !BALANCOS_OUTROS.isEmpty()) {
+            for (var it = BALANCOS_OUTROS.entrySet().iterator(); it.hasNext(); ) {
+                var entry = it.next();
+                var outro = mc.world.getPlayerByUuid(entry.getKey());
+                if (outro == null || !outro.isAlive()) {
+                    it.remove();
+                    continue;
+                }
+                desenharFio(vc, mat, outro, entry.getValue(), camera, ctx.tickDelta());
+            }
+        }
+    }
+
+    private static void desenharFio(net.minecraft.client.render.VertexConsumer vc, org.joml.Matrix4f mat,
+                                    net.minecraft.entity.player.PlayerEntity dono, Vec3d ponto,
+                                    Vec3d camera, float delta) {
+        Vec3d mao = dono.getLerpedPos(delta).add(0, 1.1, 0)
+                .add(Vec3d.fromPolar(0, dono.getYaw() + 90).multiply(0.35)).subtract(camera);
+        Vec3d fim = ponto.subtract(camera);
+        Vec3d lado = fim.subtract(mao).crossProduct(mao);
+        if (lado.lengthSquared() < 1e-6) return;
+        TelaMachado.faixa(vc, mat, mao, fim, lado.normalize().multiply(0.03), 0xFFFFFF, 225);
     }
 
     static void enviar(int acao) {
@@ -139,13 +216,15 @@ final class TeiaCliente {
         ClientPlayNetworking.send(Teia.ACAO, buf);
     }
 
+    private static final ItemStack[] ICONES = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
+            new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};
+
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         // com o machado na mão, quem aparece é a barra dele
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !Teia.equipado(client.player)) return;
-        ItemStack[] icones = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
-                new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};
+        ItemStack[] icones = ICONES;
         int meio = TelaMachado.hudX(g), y = TelaMachado.hudY(g);
         g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.teia, poder) + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
         for (int i = 0; i < 5; i++) {

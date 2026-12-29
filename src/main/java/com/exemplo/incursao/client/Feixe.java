@@ -46,20 +46,27 @@ final class Feixe {
         return g < 0 || quando >= 1 || g < quando ? -1 : (g - quando) * 400 + delta;
     }
 
-    /** A outra Terra encolhe no lugar; a Lua dela vai junto. Vale para o desenho e para os marcadores. */
+    /** A outra Terra encolhe no lugar; a Lua dela vai junto (para qualquer Terra inimiga). */
     static void encolher(List<Cosmos.Corpo> corpos) {
         for (int i = 0; i < IncursaoClient.terras - 1; i++)
             if (caiu(i, 0) >= 0) {
                 String nome = i == 0 ? Cosmos.OUTRA.nome() : "Terra " + (i + 2);
-                corpos.removeIf(c -> c.nome().equals(nome) || nome.equals(Cosmos.OUTRA.nome()) && c.nome().equals("Lua deles"));
+                String luaNome = Cosmos.nomeLuaOutra(i);
+                corpos.removeIf(c -> c.nome().equals(nome) || c.nome().equals(luaNome));
             }
         float resta = 1 - empurrao();
         if (resta == 1) return;
-        Vec3d terra = Cosmos.outra(Math.max(0, IncursaoClient.progresso)).pos();
-        corpos.replaceAll(c -> c.tipo() == 1 ? new Cosmos.Corpo(c.nome(), c.pos(), c.raio() * resta, 1)
-                : c.nome().equals("Lua deles")
-                ? new Cosmos.Corpo(c.nome(), terra.lerp(c.pos(), resta), c.raio() * resta, c.tipo()) : c);
-        if (resta < 0.05f) corpos.removeIf(c -> c.tipo() == 1 || c.nome().equals("Lua deles"));
+        float prog = Math.max(0, IncursaoClient.progresso);
+        corpos.replaceAll(c -> {
+            if (c.tipo() == 1) return new Cosmos.Corpo(c.nome(), c.pos(), c.raio() * resta, 1);
+            if (c.nome().startsWith("Lua ") && !c.nome().equals("Lua")) {
+                int idx = c.nome().equals("Lua deles") ? 0 : Math.max(0, Integer.parseInt(c.nome().substring(4)) - 2);
+                Vec3d terra = Cosmos.outra(prog, idx, IncursaoClient.terras).pos();
+                return new Cosmos.Corpo(c.nome(), terra.lerp(c.pos(), resta), c.raio() * resta, c.tipo());
+            }
+            return c;
+        });
+        if (resta < 0.05f) corpos.removeIf(c -> c.tipo() == 1 || (c.nome().startsWith("Lua ") && !c.nome().equals("Lua")));
     }
 
     static void registrar() {

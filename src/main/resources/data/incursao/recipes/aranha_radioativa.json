@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " R ",
+    "EFS",
+    " G "
+  ],
+  "key": {
+    "R": { "item": "minecraft:redstone" },
+    "E": { "item": "minecraft:emerald" },
+    "F": { "item": "minecraft:fermented_spider_eye" },
+    "S": { "item": "minecraft:spider_eye" },
+    "G": { "item": "minecraft:glass_bottle" }
+  },
+  "result": {
+    "item": "incursao:aranha_radioativa",
+    "count": 1
+  }
+}

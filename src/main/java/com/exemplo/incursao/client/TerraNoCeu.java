@@ -64,15 +64,23 @@ final class TerraNoCeu {
         if (!minha && !explodiu) ultimo.set(centro); // os raios partem daqui mesmo sem a principal
 
         // de trás para a frente: a principal (i = 0) é desenhada por último
+        boolean alvoBeamAtualizado = false;
         for (int i = inimigas - 1; i >= 0; i--) {
             float volta = (float) (i * Math.PI * 2 / Math.max(1, IncursaoClient.terras - 1));
             Vector3f onde = new Vector3f(centro).rotateY(volta);
             if (explodiu && Feixe.morta(i)) continue;
             float queda = explodiu || minha && i == 0 ? -1 : Feixe.caiu(i, ctx.tickDelta());
-            if (queda < 0) planeta(ctx, b, m, onde, raio, volta, i, t, e, dano, minha, explodiu);
-            else if (queda < 300) {
+            if (queda < 0) {
+                if (!minha && !explodiu && (!alvoBeamAtualizado || i == 0)) {
+                    ultimo.set(onde);
+                    ultimoRaio = raio * 0.8f;
+                    alvoBeamAtualizado = true;
+                }
+                planeta(ctx, b, m, onde, raio, volta, i, t, e, dano, minha, explodiu);
+            } else if (queda < 300) {
                 Colisao.estilhacos(b, m, onde, raio * 0.8f, queda, 1, new Vector3f(0, -1, 0), Colisao.some(queda, 300));
                 Colisao.explosao(b, m, new Vector3f(onde).mul(0.88f), raio * 0.5f, queda);
+                if (i == 0) luaSeParte(b, m, raio * 0.8f, queda, 300);
             }
         }
         // guerra: todas as inteiras disparam umas nas outras

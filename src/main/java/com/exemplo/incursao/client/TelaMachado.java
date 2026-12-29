@@ -108,7 +108,7 @@ final class TelaMachado extends Screen {
             Vec3d ate = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
             int cor = buf.readInt(), duracao = buf.readInt();
             client.execute(() -> {
-                ARCOS.add(new Arco(de, ate, cor, relogio + duracao, new Random().nextLong()));
+                ARCOS.add(new Arco(de, ate, cor, relogio + duracao, RNG.nextLong()));
                 faiscas(client, ate, 4); // faíscas onde o raio bate
             });
         });
@@ -119,8 +119,7 @@ final class TelaMachado extends Screen {
                 Voando v = VOANDO.get(dono);
                 Vec3d antes = v == null ? pos : v.agora();
                 VOANDO.put(dono, new Voando(antes, pos, relogio));
-                Random r = new Random();
-                ARCOS.add(new Arco(antes, pos, 0x3C78FF, relogio + 3, r.nextLong())); // rastro
+                ARCOS.add(new Arco(antes, pos, 0x3C78FF, relogio + 3, RNG.nextLong())); // rastro
                 faiscas(client, pos, 1);
             });
         });
@@ -134,9 +133,34 @@ final class TelaMachado extends Screen {
         WorldRenderEvents.AFTER_ENTITIES.register(TelaMachado::desenharRaios);
     }
 
+    private static final Identifier MACHADO_ID = new Identifier("incursao", "machado");
+    private static final Random RNG = new Random();
+    private static net.minecraft.item.Item machadoItem;
+    private static ItemStack machadoStack;
+    private static ItemStack[] iconesCache;
+
+    private static net.minecraft.item.Item machado() {
+        if (machadoItem == null) machadoItem = Registries.ITEM.get(MACHADO_ID);
+        return machadoItem;
+    }
+
+    private static ItemStack machadoStack() {
+        if (machadoStack == null) machadoStack = new ItemStack(machado());
+        return machadoStack;
+    }
+
+    private static ItemStack[] icones() {
+        if (iconesCache == null) {
+            iconesCache = new ItemStack[]{new ItemStack(Items.LIGHTNING_ROD), new ItemStack(Items.IRON_BOOTS),
+                    new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL),
+                    machadoStack()};
+        }
+        return iconesCache;
+    }
+
     static boolean segura(MinecraftClient client) {
         if (client.player == null) return false;
-        var machado = Registries.ITEM.get(new Identifier("incursao", "machado"));
+        var machado = machado();
         return client.player.getMainHandStack().isOf(machado) || client.player.getOffHandStack().isOf(machado);
     }
 
@@ -149,9 +173,7 @@ final class TelaMachado extends Screen {
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!segura(client) || client.options.hudHidden) return;
-        ItemStack[] icones = {new ItemStack(Items.LIGHTNING_ROD), new ItemStack(Items.IRON_BOOTS),
-                new ItemStack(Items.END_ROD), new ItemStack(Items.NETHER_STAR), new ItemStack(Items.ENDER_PEARL),
-                new ItemStack(Registries.ITEM.get(new Identifier("incursao", "machado")))};
+        ItemStack[] icones = icones();
         int meio = hudX(g), y = hudY(g);
         g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.machado, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
         for (int i = 0; i < 6; i++) {
@@ -186,7 +208,7 @@ final class TelaMachado extends Screen {
     private static void desenharMachados(WorldRenderContext ctx) {
         if (VOANDO.isEmpty() || ctx.consumers() == null) return;
         MinecraftClient client = MinecraftClient.getInstance();
-        ItemStack machado = new ItemStack(Registries.ITEM.get(new Identifier("incursao", "machado")));
+        ItemStack machado = machadoStack();
         Vec3d camera = ctx.camera().getPos();
         var m = ctx.matrixStack();
         for (Voando v : VOANDO.values()) {
@@ -208,7 +230,8 @@ final class TelaMachado extends Screen {
         Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
         VertexConsumer vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
         for (Arco a : ARCOS) {
-            Random r = new Random(a.semente() + relogio / 2); // muda de forma: o raio tremula
+            RNG.setSeed(a.semente() + relogio / 2); // muda de forma: o raio tremula
+            Random r = RNG;
             Vec3d de = a.de().subtract(camera), ate = a.ate().subtract(camera);
             float brilho = Math.min(1f, (a.fim() - relogio) / 4f);
             List<Vec3d> pontos = new ArrayList<>();

@@ -42,6 +42,9 @@ public final class Incursao {
     private static int quebrando; // ticks da animação da sua Terra se partindo
     private static boolean outraSobrou; // vocês moram na Terra deles
     private static final java.util.Map<UUID, BlockPos> RACHAS = new java.util.HashMap<>();
+    private static final java.util.Map<UUID, Integer> DERIVA = new java.util.HashMap<>(); // ticks à deriva no espaço sem nave
+    private static final java.util.Map<UUID, UUID> NAVES_RESGATE = new java.util.HashMap<>(); // player -> nave 3D de resgate
+    private static final java.util.Map<UUID, Integer> DOBRA_RESGATE = new java.util.HashMap<>(); // ticks até o salto de dobra
     private static boolean bombaUsada; // eles só têm uma bomba por incursão
     private static BlockState blocoOriginal;
     private static int bombaTempo, bombaTotal;
@@ -119,6 +122,7 @@ public final class Incursao {
         ServerWorld mundo = server.getOverworld();
         Random random = mundo.random;
         Missao.tick(server);
+        resgateEspacial(server);
         if (destruida && server.getTicks() % 20 == 0) semTerra(server);
 
         if (!ativa && depois > 0) {
@@ -328,21 +332,140 @@ public final class Incursao {
         enviarSync(server, 4f);
     }
 
-    /** Não existe mais Overworld: quem aparecer lá (renascer, portal, login) volta ao espaço. */
+    /** Não existe mais Overworld: quem aparecer lá (renascer, portal, login) fica à deriva no espaço. */
     private static void semTerra(MinecraftServer server) {
         enviarSync(server, novaTerra ? 5f : 3f);
         if (outraSobrou) {
             enviarSync(server, 8f);
             for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers())) {
-                Vec3d casa = Vec3d.ofBottomCenter(Missao.moradia(server));
                 p.stopRiding();
-                p.teleport(server.getWorld(Missao.OUTRA), casa.x, casa.y, casa.z, p.getYaw(), 0); // a pé, sem nave
+                Vec3d deriva = Cosmos.CASA.pos().add(0, 420, 1000);
+                p.teleport(server.getWorld(Cosmos.ESPACO), deriva.x, deriva.y, deriva.z, p.getYaw(), 0); // à deriva, sem nave!
             }
             return;
         }
         for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers()))
             NaveVoadora.transferir(p, server.getWorld(novaTerra ? Cosmos.NOVA : Cosmos.ESPACO),
                     novaTerra ? new Vec3d(4.5, 180, 0.5) : Cosmos.CASA.pos().add(0, 420, 1000));
+    }
+
+    /** Resgate visual com nave 3D: a nave voa até o jogador, o coloca dentro e salta em dobra para a Terra viva mais próxima! */
+    private static void resgateEspacial(MinecraftServer server) {
+        ServerWorld espaco = server.getWorld(Cosmos.ESPACO);
+        if (espaco == null) return;
+        int agora = server.getTicks();
+
+        // 1) Atualiza jogadores que JÁ foram colocados dentro da nave de resgate (contagem para a dobra)
+        var itDobra = DOBRA_RESGATE.entrySet().iterator();
+        while (itDobra.hasNext()) {
+            var entry = itDobra.next();
+            UUID id = entry.getKey();
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            if (p == null || !p.isAlive() || p.getWorld() != espaco) {
+                itDobra.remove();
+                continue;
+            }
+            int resta = entry.getValue() - 1;
+            if (resta > 0) {
+                entry.setValue(resta);
+                if (resta % 4 == 0) {
+                    espaco.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                            p.getX(), p.getY() + 1.0, p.getZ(), 12, 2.5, 1.0, 2.5, 0.15);
+                    espaco.spawnParticles(net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,
+                            p.getX(), p.getY() + 0.5, p.getZ(), 8, 1.8, 0.6, 1.8, 0.08);
+                }
+                continue;
+            }
+            // Motor de dobra acionado!
+            itDobra.remove();
+            espaco.spawnParticles(net.minecraft.particle.ParticleTypes.FLASH,
+                    p.getX(), p.getY() + 1.0, p.getZ(), 2, 0.2, 0.2, 0.2, 0);
+            espaco.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                    p.getX(), p.getY() + 1.0, p.getZ(), 45, 3.0, 2.0, 3.0, 0.35);
+            p.playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.MASTER, 1.3f, 0.7f);
+            p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.0f, 1.1f);
+
+            if (!destruida) {
+                NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.CASA));
+                p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da sua Terra."), false);
+            } else if (novaTerra) {
+                NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
+                p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à Nova Terra."), false);
+            } else if (outraSobrou) {
+                NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.outra(1f)));
+                p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da única Terra viva restante."), false);
+            } else {
+                p.sendMessage(Text.literal("§eNão há nenhuma Terra viva por perto... §fA nave é sua! Procure a fenda de outro universo."), false);
+            }
+        }
+
+        // 2) Atualiza naves 3D voando em direção a jogadores à deriva
+        var itNave = NAVES_RESGATE.entrySet().iterator();
+        while (itNave.hasNext()) {
+            var entry = itNave.next();
+            UUID id = entry.getKey();
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            Entity e = espaco.getEntity(entry.getValue());
+            if (p == null || !p.isAlive() || p.getWorld() != espaco || p.getVehicle() instanceof NaveVoadora
+                    || !(e instanceof NaveVoadora nave) || !nave.isAlive()) {
+                itNave.remove();
+                continue;
+            }
+            Vec3d alvo = p.getPos().add(0, 0.4, 0);
+            Vec3d delta = alvo.subtract(nave.getPos());
+            double dist = delta.length();
+            if (dist < 4.5) {
+                // Chegou! Coloca o jogador dentro da nave e inicia a dobra!
+                itNave.remove();
+                DERIVA.remove(id);
+                p.stopRiding();
+                p.startRiding(nave, true);
+                DOBRA_RESGATE.put(id, 40); // 2 s carregando o motor de dobra
+                p.sendMessage(Text.literal("§b§lRESGATE! §fVocê entrou na nave — acionando motor de dobra..."), true);
+                p.playSound(SoundEvents.ENTITY_WARDEN_SONIC_CHARGE, SoundCategory.MASTER, 1.0f, 1.15f);
+                continue;
+            }
+            double vel = Math.min(dist, Math.max(0.9, dist * 0.08));
+            Vec3d passo = delta.normalize().multiply(vel);
+            float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+            nave.refreshPositionAndAngles(nave.getX() + passo.x, nave.getY() + passo.y, nave.getZ() + passo.z, yaw, 0f);
+            nave.setVelocity(Vec3d.ZERO);
+            if (agora % 2 == 0) {
+                Vec3d tras = nave.getPos().subtract(delta.normalize().multiply(2.0));
+                espaco.spawnParticles(net.minecraft.particle.ParticleTypes.SOUL_FIRE_FLAME,
+                        tras.x, tras.y + 0.5, tras.z, 6, 0.35, 0.25, 0.35, 0.03);
+                espaco.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                        tras.x, tras.y + 0.5, tras.z, 3, 0.25, 0.2, 0.25, 0.02);
+            }
+        }
+
+        // 3) Detecta novos jogadores sozinhos no espaço sem nave (fora da Lua)
+        if (agora % 20 != 0) return;
+        java.util.Set<UUID> ativos = new java.util.HashSet<>();
+        for (ServerPlayerEntity p : List.copyOf(espaco.getPlayers())) {
+            UUID id = p.getUuid();
+            if (DOBRA_RESGATE.containsKey(id) || NAVES_RESGATE.containsKey(id)) continue;
+            boolean semNave = !(p.getVehicle() instanceof NaveVoadora);
+            boolean foraDaLua = p.getX() < 150000;
+            if (!semNave || !foraDaLua || !p.isAlive() || p.isSpectator()) continue;
+            ativos.add(id);
+            int t = DERIVA.getOrDefault(id, 0) + 20;
+            DERIVA.put(id, t);
+            if (t == 60) {
+                NaveVoadora nave = NaveVoadora.TIPO.create(espaco);
+                if (nave != null) {
+                    Vec3d frente = p.getRotationVector().normalize();
+                    Vec3d spawn = p.getPos().add(frente.multiply(55)).add(0, 14, 0);
+                    nave.refreshPositionAndAngles(spawn.x, spawn.y, spawn.z, p.getYaw() + 180f, 0f);
+                    nave.setNoGravity(true);
+                    espaco.spawnEntity(nave);
+                    NAVES_RESGATE.put(id, nave.getUuid());
+                    p.sendMessage(Text.literal("§eVocê avista uma nave de resgate se aproximando no espaço!"), true);
+                    p.playSound(SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.MASTER, 1.0f, 1.2f);
+                }
+            }
+        }
+        DERIVA.keySet().retainAll(ativos);
     }
 
     private static void enviarSync(MinecraftServer server, float valor) {
@@ -407,6 +530,9 @@ public final class Incursao {
         nucleo = null;
         bombaTempo = bombaTotal = 0;
         barraBomba.clearPlayers();
+        // Marca todas as Terras inimigas (e suas luas) como destruídas antes da cutscene final
+        destruidas = (1 << Math.max(1, terras() - 1)) - 1;
+        sincronizar(server, Math.max(0f, progressoAtual()));
         float progAgora = progressoAtual();
         cutscene(server, 7f);
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
@@ -568,7 +694,7 @@ public final class Incursao {
         destruidas = 0;
         Ruina.nivel(server, 4);
         semTerra(server);
-        avisar(server, "§7Sua Terra se foi. Agora vocês moram na Terra deles, §ce eles também. §8(/incursao parar restaura a sua)");
+        avisar(server, "§7Sua Terra se foi. Você ficou à deriva no espaço... §eAguarde uma nave de resgate. §8(/incursao parar restaura a sua)");
     }
 
     static boolean moraNaOutra() { return outraSobrou; }
@@ -653,6 +779,7 @@ public final class Incursao {
         ativa = false;
         empurrando = false;
         quebrando = 0;
+        RACHAS.clear();
         bombaTempo = bombaTotal = 0;
         barraBomba.clearPlayers();
         ServerWorld mundo = server.getOverworld();

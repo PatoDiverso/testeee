@@ -36,6 +36,7 @@ import java.util.UUID;
 public final class Teia {
     public static final Identifier ACAO = new Identifier("incursao", "teia");
     public static final Identifier ESTADO = new Identifier("incursao", "teia_estado");
+    public static final Identifier BALANCO_SYNC = new Identifier("incursao", "teia_balanco");
     private static final Item LANCADOR = new Item(new Item.Settings().maxCount(1)); // peça: só funciona na luva
     private static final Item LUVA = new Item(new Item.Settings().maxCount(1));
     public static final Item LUVA_TEIA = new TrinketItem(new Item.Settings().maxCount(1));
@@ -76,6 +77,29 @@ public final class Teia {
                 else if (n == 2 && e.poder == 0) { e.voo = 0; p.fallDistance = 0; } // o movimento é do cliente
             });
         });
+        // Sincroniza a teia de balanço para que outros jogadores também vejam!
+        ServerPlayNetworking.registerGlobalReceiver(BALANCO_SYNC, (server, p, handler, buf, sender) -> {
+            boolean ativa = buf.readBoolean();
+            double x = ativa ? buf.readDouble() : 0;
+            double y = ativa ? buf.readDouble() : 0;
+            double z = ativa ? buf.readDouble() : 0;
+            server.execute(() -> enviarBalanco(p, ativa, x, y, z));
+        });
+    }
+
+    private static void enviarBalanco(ServerPlayerEntity dono, boolean ativa, double x, double y, double z) {
+        for (ServerPlayerEntity obs : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(dono.getServerWorld())) {
+            if (obs == dono) continue;
+            PacketByteBuf out = PacketByteBufs.create();
+            out.writeUuid(dono.getUuid());
+            out.writeBoolean(ativa);
+            if (ativa) {
+                out.writeDouble(x);
+                out.writeDouble(y);
+                out.writeDouble(z);
+            }
+            ServerPlayNetworking.send(obs, BALANCO_SYNC, out);
+        }
     }
 
     public static boolean equipado(PlayerEntity p) {

@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Ordem escolhida pelo jogador para os ataques do machado, da teia e dos anéis. */
+/** Ordem escolhida pelo jogador para os ataques do machado, da teia, dos anéis, do Magneto e do Doom. */
 final class OrdemAtaques {
-    static int[] machado = padrao(6), teia = padrao(5), aneis = padrao(7);
+    static int[] machado = padrao(6), teia = padrao(5), aneis = padrao(7), magneto = padrao(6), doom = padrao(8);
 
     static int[] padrao(int n) {
         int[] o = new int[n];
@@ -55,6 +55,8 @@ final class OrdemAtaques {
             if (linhas.size() > 0) machado = validar(linhas.get(0), 6);
             if (linhas.size() > 1) teia = validar(linhas.get(1), 5);
             if (linhas.size() > 2) aneis = validar(linhas.get(2), 7);
+            if (linhas.size() > 3) magneto = validar(linhas.get(3), 6);
+            if (linhas.size() > 4) doom = validar(linhas.get(4), 8);
         } catch (IOException e) {
             System.err.println("[incursao] nao foi possivel ler a ordem dos ataques: " + e);
         }
@@ -62,7 +64,8 @@ final class OrdemAtaques {
 
     static void salvar(Path arquivo) {
         try {
-            Files.writeString(arquivo, texto(machado) + "\n" + texto(teia) + "\n" + texto(aneis) + "\n");
+            Files.writeString(arquivo, texto(machado) + "\n" + texto(teia) + "\n" + texto(aneis)
+                    + "\n" + texto(magneto) + "\n" + texto(doom) + "\n");
         } catch (IOException e) {
             System.err.println("[incursao] nao foi possivel salvar a ordem dos ataques: " + e);
         }

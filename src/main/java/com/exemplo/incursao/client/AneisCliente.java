@@ -94,14 +94,16 @@ final class AneisCliente {
         ClientPlayNetworking.send(Aneis.SEGURAR, buf);
     }
 
+    private static final ItemStack[] ICONES = {new ItemStack(Items.GOLD_NUGGET), new ItemStack(Items.BLAZE_POWDER),
+            new ItemStack(Items.SHIELD), new ItemStack(Items.HEART_OF_THE_SEA), new ItemStack(Items.DRAGON_BREATH),
+            new ItemStack(Items.DRAGON_HEAD), new ItemStack(Items.BEACON)};
+
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         // com o machado na mão, quem aparece é a barra dele
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !AneisPoderes.equipado(client.player)) return;
-        ItemStack[] icones = {new ItemStack(Items.GOLD_NUGGET), new ItemStack(Items.BLAZE_POWDER),
-                new ItemStack(Items.SHIELD), new ItemStack(Items.HEART_OF_THE_SEA), new ItemStack(Items.DRAGON_BREATH),
-                new ItemStack(Items.DRAGON_HEAD), new ItemStack(Items.BEACON)};
+        ItemStack[] icones = ICONES;
         // 7 quadros: barra mais larga que a do machado, então tem posição própria
         int largura = 7 * 24 - 2, meio = g.getScaledWindowWidth() - largura / 2 - 6;
         boolean cabe = g.getScaledWindowWidth() - largura - 6 > g.getScaledWindowWidth() / 2 + 95;

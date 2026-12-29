@@ -35,10 +35,22 @@ public final class Cosmos {
         return new Corpo(LUA.nome(), CASA.pos().add(Math.cos(a) * ORBITA_LUA, 300, Math.sin(a) * ORBITA_LUA), LUA.raio(), 2);
     }
 
-    /** A Lua deles acompanha a outra Terra, girando ao contrário. */
+    /** A Lua deles acompanha a outra Terra principal, girando ao contrário. */
     public static Corpo luaOutra(float progresso, double tempo) {
-        double a = -tempo / 7000 * Math.PI * 2;
-        return new Corpo("Lua deles", outra(progresso).pos().add(Math.cos(a) * 800, Math.sin(a) * 250, Math.sin(a) * 800), 150, 2);
+        return luaOutra(progresso, tempo, 0, 2);
+    }
+
+    /** Nome único da Lua pertencente à Terra inimiga i. */
+    public static String nomeLuaOutra(int i) {
+        return i == 0 ? "Lua deles" : "Lua " + (i + 2);
+    }
+
+    /** A Lua da Terra inimiga i acompanha a própria Terra, girando em fase própria. */
+    public static Corpo luaOutra(float progresso, double tempo, int i, int terras) {
+        double a = -tempo / (7000 + i * 450.0) * Math.PI * 2 + i * 1.1;
+        Corpo terra = outra(progresso, i, terras);
+        return new Corpo(nomeLuaOutra(i),
+                terra.pos().add(Math.cos(a) * 800, Math.sin(a) * 250, Math.sin(a) * 800), 150, 2);
     }
 
     public static final List<Corpo> ASTEROIDES = new ArrayList<>();
@@ -89,8 +101,13 @@ public final class Cosmos {
 
     public static Corpo[] corpos(float progresso, double tempo, int terras) {
         if (progresso < 0) return new Corpo[]{CASA, lua(tempo)};
-        List<Corpo> todos = new ArrayList<>(List.of(CASA, lua(tempo), luaOutra(progresso, tempo)));
-        for (int i = 0; i < terras - 1; i++) todos.add(outra(progresso, i, terras));
+        List<Corpo> todos = new ArrayList<>();
+        todos.add(CASA);
+        todos.add(lua(tempo));
+        for (int i = 0; i < terras - 1; i++) {
+            todos.add(outra(progresso, i, terras));
+            todos.add(luaOutra(progresso, tempo, i, terras));
+        }
         return todos.toArray(new Corpo[0]);
     }
 

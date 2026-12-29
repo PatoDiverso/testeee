@@ -60,7 +60,8 @@ public final class Missao {
         if ((preparadas & 1 << i) != 0) return;
         preparadas |= 1 << i;
         BlockPos centro = base(la, i);
-        for (int n = 0; n < 35; n++) cratera(la, centro);
+        // Reduz crateras síncronas na chegada (de 35 para 10) para evitar congelamento ao viajar entre Terras
+        for (int n = 0; n < 10; n++) cratera(la, centro);
         prepararRuinas(centro);
     }
 

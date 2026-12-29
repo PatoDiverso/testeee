@@ -52,7 +52,7 @@ final class MagnetoCliente {
 
     static void trocar(MinecraftClient client) {
         if (client.player == null || !MagnetoPoderes.equipado(client.player)) return;
-        poder = (poder + 1) % NOMES.length;
+        poder = OrdemAtaques.proximo(OrdemAtaques.magneto, poder);
         enviar(10 + poder);
     }
 
@@ -74,18 +74,20 @@ final class MagnetoCliente {
         ClientPlayNetworking.send(MagnetoPoderes.PODER, buf);
     }
 
+    private static final ItemStack[] ICONES = {
+            new ItemStack(Items.IRON_INGOT),
+            new ItemStack(Items.ECHO_SHARD),
+            new ItemStack(Items.CHAIN),
+            new ItemStack(Items.IRON_SWORD),
+            new ItemStack(Items.AMETHYST_CLUSTER),
+            new ItemStack(Items.NETHER_STAR)
+    };
+
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !MagnetoPoderes.equipado(client.player)) return;
-        ItemStack[] icones = {
-                new ItemStack(Items.IRON_INGOT),
-                new ItemStack(Items.ECHO_SHARD),
-                new ItemStack(Items.CHAIN),
-                new ItemStack(Items.IRON_SWORD),
-                new ItemStack(Items.AMETHYST_CLUSTER),
-                new ItemStack(Items.NETHER_STAR)
-        };
+        ItemStack[] icones = ICONES;
         int largura = 6 * 24 - 2;
         int meio = g.getScaledWindowWidth() - largura / 2 - 6;
         boolean cabe = g.getScaledWindowWidth() - largura - 6 > g.getScaledWindowWidth() / 2 + 95;
@@ -93,17 +95,17 @@ final class MagnetoCliente {
         int x0 = meio - largura / 2;
 
         g.drawCenteredTextWithShadow(client.textRenderer,
-                "[" + (poder + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFFB86BFF);
+                "[" + (OrdemAtaques.posicao(OrdemAtaques.magneto, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFFB86BFF);
         for (int i = 0; i < 6; i++) {
-            int x = x0 + i * 24;
+            int x = x0 + i * 24, k = OrdemAtaques.magneto[i];
             g.fill(x, y, x + 22, y + 22, 0xB0180C2E);
-            g.drawBorder(x, y, 22, 22, i == poder ? 0xFF38B8FF : 0xFF6A3A9A);
-            g.drawItem(icones[i], x + 3, y + 3);
-            if (recargas[i] > 0) {
+            g.drawBorder(x, y, 22, 22, k == poder ? 0xFF38B8FF : 0xFF6A3A9A);
+            g.drawItem(icones[k], x + 3, y + 3);
+            if (recargas[k] > 0) {
                 g.getMatrices().push();
                 g.getMatrices().translate(0, 0, 200);
                 g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[i] + "s", x + 11, y + 7, 0xFFFFFFFF);
+                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
                 g.getMatrices().pop();
             }
         }

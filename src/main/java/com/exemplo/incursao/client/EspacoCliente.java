@@ -26,6 +26,9 @@ import java.util.Random;
 /** Céu do espaço, planetas, asteroides, painel e tecla da dobra. */
 final class EspacoCliente {
     private static final Vector3f SOL = new Vector3f(-0.7f, 0.4f, -0.6f).normalize();
+    private static final List<Cosmos.Corpo> TODOS_CACHE = new ArrayList<>();
+    private static final List<Vec3d> INIMIGAS_CACHE = new ArrayList<>();
+    private static int alertaAtacante = -1, alertaAlvo = -1, alertaTempo;
     private static KeyBinding dobra, descer;
     private static boolean pilotando;
     private static net.minecraft.client.option.Perspective antes;
@@ -56,6 +59,15 @@ final class EspacoCliente {
                 if (c.player != null && c.player.getVehicle() instanceof NaveVoadora n && n.noEspaco())
                     c.setScreen(new TelaDobra());
         });
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.registerGlobalReceiver(
+                com.exemplo.incursao.Guerra.ALERTA, (client, handler, buf, sender) -> {
+                    int atk = buf.readInt(), alv = buf.readInt(), t = buf.readInt();
+                    client.execute(() -> {
+                        alertaAtacante = atk;
+                        alertaAlvo = alv;
+                        alertaTempo = t;
+                    });
+                });
         WorldRenderEvents.AFTER_SETUP.register(EspacoCliente::ceu);
         HudRenderCallback.EVENT.register(EspacoCliente::painel);
     }
@@ -96,14 +108,17 @@ final class EspacoCliente {
             terminar(tess);
             return;
         }
-        List<Cosmos.Corpo> todos = new ArrayList<>(Cosmos.ASTEROIDES);
+        List<Cosmos.Corpo> todos = TODOS_CACHE;
+        todos.clear();
+        todos.addAll(Cosmos.ASTEROIDES);
         todos.addAll(List.of(Cosmos.corpos(IncursaoClient.progresso, ctx.world().getTime() + ctx.tickDelta(), IncursaoClient.terras)));
         if (IncursaoClient.nasce(ctx.tickDelta()) < 1) todos.removeIf(c -> c.nome().equals("Lua deles"));
         int choque = Colisao.choque, vitoria = Colisao.vitoria;
         float tick = ctx.tickDelta();
         // a inimiga avança até atravessar a sua; depois as duas se partem
         double avanco = Math.min(1, Math.max(0, choque + tick) / Colisao.QUEBRA) * 0.34;
-        List<Vec3d> inimigas = new ArrayList<>();
+        List<Vec3d> inimigas = INIMIGAS_CACHE;
+        inimigas.clear();
         for (int i = 0; i < IncursaoClient.terras - 1; i++)
             if (Feixe.caiu(i, 0) < 0)
                 inimigas.add(Cosmos.outra(1, i, IncursaoClient.terras).pos().lerp(Cosmos.CASA.pos(), avanco));
@@ -115,6 +130,7 @@ final class EspacoCliente {
         Feixe.encolher(todos);
         if (IncursaoClient.sobrou) todos.add(Cosmos.outra(1));
         if (vitoria >= 0 || choque >= Colisao.QUEBRA) todos.removeIf(c -> c.nome().equals("Lua deles"));
+        if (choque >= Colisao.QUEBRA || IncursaoClient.semTerra) todos.removeIf(c -> c.nome().equals("Lua"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
             Vec3d rel = c.pos().subtract(cam);
@@ -135,7 +151,8 @@ final class EspacoCliente {
                 continue;
             }
             // asteroide: um bloco grande com pedaços grudados
-            Random q = new Random((long) c.pos().x * 31 + (long) c.pos().z);
+            RNG.setSeed((long) c.pos().x * 31 + (long) c.pos().z);
+            Random q = RNG;
             cubo(b, m, o, lado * 0.65f, 3, q.nextInt(999));
             for (int i = 0; i < 4; i++)
                 cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
@@ -161,9 +178,19 @@ final class EspacoCliente {
                 Vec3d r = Cosmos.outra(IncursaoClient.progresso, i, IncursaoClient.terras).pos().subtract(cam);
                 float k = (float) Math.min(1, 90 / r.length());
                 Vector3f o = new Vector3f((float) r.x, (float) r.y, (float) r.z).mul(k);
-                Colisao.estilhacos(b, m, o, 300 * k, queda, 1, new Vector3f(0, -1, 0), Colisao.some(queda, 300));
+                float opac = Colisao.some(queda, 300);
+                Colisao.estilhacos(b, m, o, 300 * k, queda, 1, new Vector3f(0, -1, 0), opac);
                 Colisao.explosao(b, m, o, 330 * k, queda);
+                // a Lua pertencente a esta Terra inimiga se parte junto
+                Vec3d rl = Cosmos.luaOutra(IncursaoClient.progresso, ctx.world().getTime() + tick - queda, i, IncursaoClient.terras).pos().subtract(cam);
+                luaEmPedacos(b, m, rl, queda, opac);
             }
+        if (alertaTempo > 0 && alertaAtacante >= 0 && alertaAlvo >= 0 && IncursaoClient.progresso >= 0) {
+            Vec3d pAtk = Cosmos.outra(IncursaoClient.progresso, alertaAtacante, IncursaoClient.terras).pos();
+            Vec3d pAlv = Cosmos.outra(IncursaoClient.progresso, alertaAlvo, IncursaoClient.terras).pos();
+            float forca = Math.min(1f, (100f - alertaTempo) / 40f + 0.35f);
+            Colisao.raios(b, m, naTela(pAtk, cam), naTela(pAlv, cam), 5f, tempo * 2f, forca);
+        }
         if (Feixe.ligado() && IncursaoClient.progresso >= 0) { // os raios vistos do espaço
             int n = IncursaoClient.terras;
             for (int i = 0; i < n - 1; i++) {
@@ -190,6 +217,8 @@ final class EspacoCliente {
                     float opac = Colisao.some(t, 600);
                     estilhacar(b, m, cam, Cosmos.CASA.pos(), inimiga, k, t, 0, opac);
                     for (Vec3d pos : inimigas) estilhacar(b, m, cam, pos, Cosmos.CASA.pos(), k, t, 1, opac);
+                    // a sua Lua se parte junto com a sua Terra na colisão
+                    luaEmPedacos(b, m, Cosmos.lua(ctx.world().getTime() + tick - t).pos().subtract(cam), t, opac);
                     // a Lua deles se parte junto, onde estava no instante do impacto
                     if (!Feixe.morta(0)) luaEmPedacos(b, m, Cosmos.luaOutra(1, ctx.world().getTime() + tick - t).pos().subtract(cam), t, opac);
                 }
@@ -508,16 +537,29 @@ final class EspacoCliente {
         }
     }
 
+    private static final Random RNG = new Random();
+    private static final float[][] CRATERAS_LUA = new float[22][4];
+    static {
+        Random r = new Random();
+        for (int i = 0; i < 22; i++) {
+            r.setSeed(i * 97L);
+            CRATERAS_LUA[i][0] = 0.08f + r.nextFloat() * 0.22f;
+            CRATERAS_LUA[i][1] = r.nextFloat() * 2 - 1;
+            CRATERAS_LUA[i][2] = r.nextFloat() * 2 - 1;
+            CRATERAS_LUA[i][3] = r.nextFloat() * 2 - 1;
+        }
+    }
+
     private static int cor(Vector3f p, int tipo, int grao) {
         double h = Math.sin(p.x * 4 + p.y * 2) + Math.sin(p.y * 5 - p.z * 3) + Math.sin(p.z * 4.5 + p.x * 3)
                 + 0.6 * Math.sin(p.x * 11 + p.z * 9) * Math.sin(p.y * 10 + p.x * 4);
         if (tipo == 3) return grao < 2 ? 0x55555A : grao < 7 ? 0x6E6E72 : 0x84848A;
-        if (tipo == 2) { // Lua com crateras quadradas
+        if (tipo == 2) { // Lua com crateras quadradas (pré-calculadas)
             for (int i = 0; i < 22; i++) {
-                Random r = new Random(i * 97L);
-                float raio = 0.08f + r.nextFloat() * 0.22f;
-                float dx = Math.abs(p.x - (r.nextFloat() * 2 - 1)), dy = Math.abs(p.y - (r.nextFloat() * 2 - 1));
-                float d = Math.max(Math.max(dx, dy), Math.abs(p.z - (r.nextFloat() * 2 - 1)));
+                float[] cr = CRATERAS_LUA[i];
+                float raio = cr[0];
+                float dx = Math.abs(p.x - cr[1]), dy = Math.abs(p.y - cr[2]);
+                float d = Math.max(Math.max(dx, dy), Math.abs(p.z - cr[3]));
                 if (d < raio * 0.7f) return 0x6A6A70;
                 if (d < raio) return 0xC4C4C8;
             }
@@ -548,7 +590,8 @@ final class EspacoCliente {
             return;
         }
         if (vel > 100) { // riscos de velocidade nas bordas
-            Random r = new Random(n.age / 2);
+            RNG.setSeed(n.age / 2);
+            Random r = RNG;
             for (int i = 0; i < 40; i++) {
                 int y = r.nextInt(h), x = r.nextInt(w / 4), comp = 10 + r.nextInt(30);
                 g.fill(x, y, x + comp, y + 1, 0x60BFE8FF);
