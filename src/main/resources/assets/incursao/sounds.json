@@ -1,1 +1,1 @@
-{"calma": {"sounds": [{"name": "incursao:calma", "stream": true}]}, "tensao": {"sounds": [{"name": "incursao:tensao", "stream": true}]}}
+{"calma": {"sounds": [{"name": "incursao:calma", "stream": true}]}, "tensao": {"sounds": [{"name": "incursao:tensao", "stream": true}]}, "magneto_ajuda": {"sounds": ["incursao:magneto_ajuda"]}, "dominio": {"sounds": ["incursao:dominio"]}, "colisao": {"sounds": ["incursao:colisao"]}, "aneis_segurar": {"sounds": ["incursao:aneis_segurar"]}}

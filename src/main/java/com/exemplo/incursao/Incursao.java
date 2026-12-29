@@ -154,6 +154,8 @@ public final class Incursao {
                             net.minecraft.entity.effect.StatusEffects.RESISTANCE, 460, 4));
                 cutscene(server, 2f); // todos, inclusive quem está no espaço
                 avisar(server, "§4§lOs mundos colidem!");
+                for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
+                    p.playSound(net.minecraft.sound.SoundEvent.of(new net.minecraft.util.Identifier("incursao", "colisao")), SoundCategory.MASTER, 1f, 1f);
             }
             impacto(server, tempo - total);
             if (tempo >= total + 440) colidir(server, mundo);

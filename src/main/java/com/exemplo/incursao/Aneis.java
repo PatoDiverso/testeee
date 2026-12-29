@@ -86,7 +86,7 @@ public final class Aneis {
         usando.put(p.getUuid(), uso);
         Incursao.jaSegurou = true;
         sincronizarEstado(server, p.getUuid(), true, 0);
-        som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.4f);
+        som(p, net.minecraft.sound.SoundEvent.of(new Identifier("incursao", "aneis_segurar")), 1f);
     }
 
     /** Há alguém segurando a incursão com os anéis agora? */

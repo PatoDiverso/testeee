@@ -67,7 +67,7 @@ public final class MagnetoPoderes {
     static final DustParticleEffect ROXO = new DustParticleEffect(new Vector3f(0.72f, 0.25f, 1.0f), 1.3f);
     static final DustParticleEffect AZUL = new DustParticleEffect(new Vector3f(0.28f, 0.72f, 1.0f), 1.3f);
 
-    private static final int[] RECARGA = {60, 70, 120, 140, 220, 900}; // ticks
+    private static final int[] RECARGA = {100, 120, 200, 240, 360, 1500}; // ticks
     private static final int CARGA_MAX = 60;
 
     private static final class Estado {
@@ -390,7 +390,7 @@ public final class MagnetoPoderes {
                     e.velocityModified = true;
                     e.fallDistance = 0;
                 }
-                if (t == 1) som(p, SoundEvents.ENTITY_WARDEN_SONIC_CHARGE, 0.55f);
+                if (t == 1) som(p, net.minecraft.sound.SoundEvent.of(new net.minecraft.util.Identifier("incursao", "dominio")), 1f);
                 if (t % 16 == 0) som(p, SoundEvents.BLOCK_BEACON_AMBIENT, 0.5f + t / 110f);
                 return false;
             }
@@ -400,6 +400,8 @@ public final class MagnetoPoderes {
                 if (p.getWorld().getRegistryKey() == World.OVERWORLD && Aneis.alguemSegurando() && Incursao.podeSegurarComAneis()) {
                     Incursao.atrasar(60 * 20);
                     Aneis.ajudaMagnetica(p.getServer(), p.getUuid());
+                    for (ServerPlayerEntity j : p.getServer().getPlayerManager().getPlayerList())
+                        j.playSound(net.minecraft.sound.SoundEvent.of(new net.minecraft.util.Identifier("incursao", "magneto_ajuda")), SoundCategory.PLAYERS, 1f, 1f);
                     p.getServer().getPlayerManager().broadcast(
                             Text.literal("§5O Domínio Magnético ajudou os Dez Anéis: +1 minuto!"), false);
                 }
@@ -443,8 +445,8 @@ public final class MagnetoPoderes {
 
     private static void ferir(ServerPlayerEntity p, LivingEntity e, float dano, double knock) {
         Vec3d arremesso = e.getVelocity();
-        // 2,5x contra mobs; contra jogadores o dano fica igual, para o PvP não virar golpe único
-        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), e instanceof PlayerEntity ? dano : dano * 2.5f);
+        // 1,25x contra mobs; contra jogadores o dano fica igual, para o PvP não virar golpe único
+        e.damage(p.getServerWorld().getDamageSources().playerAttack(p), e instanceof PlayerEntity ? dano : dano * 1.25f);
         e.setVelocity(arremesso); // o recuo do dano cortava o arremesso pela metade
         e.velocityModified = true;
         if (knock > 0) {

@@ -113,7 +113,7 @@ public final class Teia {
         if (e.poder == 1) prender(p, m, forca);
         else {
             // o dano vem ANTES do movimento: o empurrão dele anulava o puxão
-            if (e.poder == 2 && m instanceof Monster) m.damage(p.getDamageSources().playerAttack(p), 4 * forca); // bicho manso não se fere
+            if (e.poder == 2 && m instanceof Monster) m.damage(p.getDamageSources().playerAttack(p), 6 * forca); // bicho manso não se fere
             e.alvo = m;
             e.acao = 30;
             e.chute = e.poder == 4;
@@ -136,7 +136,7 @@ public final class Teia {
         if (dist < 2.5) {
             e.acao = 0;
             if (e.chute) {
-                m.damage(p.getDamageSources().playerAttack(p), 12 * e.forca);
+                m.damage(p.getDamageSources().playerAttack(p), 16 * e.forca);
                 m.takeKnockback(1.5 * e.forca, p.getX() - m.getX(), p.getZ() - m.getZ());
                 p.setVelocity(0, 0.4, 0);
                 p.velocityModified = true;
@@ -168,7 +168,7 @@ public final class Teia {
     }
 
     private static void prender(ServerPlayerEntity p, LivingEntity alvo, float forca) {
-        if (alvo instanceof Monster) alvo.damage(p.getDamageSources().playerAttack(p), 3 * forca);
+        if (alvo instanceof Monster) alvo.damage(p.getDamageSources().playerAttack(p), 5 * forca);
         alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, (int) (120 * forca), 6), p);
         alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, (int) (120 * forca), 1), p);
         alvo.setVelocity(0, Math.min(0, alvo.getVelocity().y), 0);
