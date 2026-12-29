@@ -163,6 +163,8 @@ public final class Missao {
             item.decrement(1);
             plantada = false;
             minhaBomba = null;
+            Multiverso.terminou(Multiverso.DESTRUIU);
+            Incursao.avisar(p.server, "§8Lia, Tomé e Rosa moravam lá.");
             Incursao.detonarOutraTerra(p.server);
             return TypedActionResult.success(item);
         });
@@ -174,6 +176,7 @@ public final class Missao {
         ServerWorld la = p.server.getWorld(OUTRA);
         if (naveLa == null) preparar(la);
         while (!ruinas.isEmpty()) arruinar(la);
+        Multiverso.montarVila(la, naveLa);
         guardar(la, p);
         p.addCommandTag("incursao_foi_la");
         return naveLa;
@@ -225,7 +228,7 @@ public final class Missao {
             p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.WEATHER, 0.7f, 0.5f);
         if (relogio % 80 == 0) {
             BlockPos c = Incursao.posicaoPerto(la, p.getBlockPos(), 16, 64);
-            if (c.getSquaredDistance(naveLa) > 200)
+            if (c.getSquaredDistance(naveLa) > 200 && Multiverso.longeDaVila(c))
                 la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, World.ExplosionSourceType.TNT);
         }
     }
@@ -282,6 +285,7 @@ public final class Missao {
         fechar(server);
         ServerWorld la = server.getWorld(OUTRA);
         if (la != null) {
+            Multiverso.desmontarVila(la);
             if (minhaBomba != null) la.setBlockState(minhaBomba, Blocks.AIR.getDefaultState());
         }
         naveAqui = naveLa = minhaBomba = null;

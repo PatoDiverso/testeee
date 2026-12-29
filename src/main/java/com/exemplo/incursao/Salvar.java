@@ -26,6 +26,7 @@ final class Salvar {
         {"Incursao", "ativa:Z", "destruida:Z", "novaTerra:Z", "tempo:I", "total:I", "depois:I", "empurrando:Z", "jaSegurou:Z", "empurrao:I", "nucleo:P", "blocoOriginal:S", "bombaTempo:I", "bombaTotal:I", "invasores:*U"},
         {"Missao", "naveAqui:P", "naveLa:P", "minhaBomba:P", "aberta:Z", "plantada:Z", "guardas:*U"},
         {"Paz", "emissarios:*U", "pagos:I", "blocoAqui:P", "hostis:Z", "respondeu:Z", "desistiram:Z", "falhou:Z", "disparo:I", "espera:I"},
+        {"Multiverso", "ultimo:I", "contagem:I", "vila:P"},
         {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI"}
     };
 

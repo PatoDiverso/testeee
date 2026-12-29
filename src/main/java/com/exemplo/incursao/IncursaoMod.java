@@ -51,6 +51,7 @@ public class IncursaoMod implements ModInitializer {
         Viagem.registrar();
         Missao.registrar();
         Paz.registrar();
+        Multiverso.registrar();
         ServerTickEvents.END_SERVER_TICK.register(Incursao::tick);
         Salvar.registrar(); // salva em vez de apagar ao sair
         Ruina.registrar();

@@ -130,7 +130,7 @@ final class Paz {
         ItemStack mao = p.getMainHandStack();
         if ((pagos & 1 << i) == 0) {
             if (!mao.isOf(PEDE[i]) || mao.getCount() < QUANTO[i]) {
-                falar(p, i, PEDIDO[i]);
+                falar(p, i, Multiverso.saudacao() + PEDIDO[i]);
                 return;
             }
             mao.decrement(QUANTO[i]);
@@ -184,7 +184,7 @@ final class Paz {
                     if (v.isInvulnerable()) v.setInvulnerable(false);
                 }
             }
-            if (!respondeu && !hostis && ++espera >= PACIENCIA) {
+            if (!respondeu && !hostis && ++espera >= (Multiverso.desconfiados() ? PACIENCIA / 2 : PACIENCIA)) {
                 hostis = true;
                 Incursao.avisar(mundo.getServer(), "§cSem resposta. A outra Terra começou a atacar. §7Ainda dá para negociar.");
                 for (ServerPlayerEntity p : mundo.getPlayers()) Incursao.invadir(mundo, p);

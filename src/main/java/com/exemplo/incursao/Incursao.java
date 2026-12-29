@@ -58,6 +58,7 @@ public final class Incursao {
         total = segundos * 20;
         jaSegurou = false;
         avisar(server, "§4§lINCURSÃO DETECTADA! §cOutra Terra está se aproximando.");
+        total += Multiverso.aoIniciar(server, total);
         Missao.iniciar(server, alvo);
         return true;
     }
@@ -93,6 +94,7 @@ public final class Incursao {
             if (empurrao % 10 == 0) sincronizar(server, (float) tempo / total);
             if (empurrao >= EMPURRAO) {
                 avisar(server, "§a§lAs duas Terras se afastaram. Ninguém precisou morrer.");
+                Multiverso.terminou(Multiverso.SALVAS);
                 encerrar(server);
             }
             return;
@@ -103,6 +105,7 @@ public final class Incursao {
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
         Ruina.nivel(server, Colapso.nivel(progresso));
+        if (tempo < total) Multiverso.destrocos(mundo, tempo, progresso);
 
         // Os invasores agem de forma independente (não esperam você plantar a sua bomba!)
         // Assim, no multiplayer dá para dividir Equipe Defesa x Equipe Ataque ao mesmo tempo.
@@ -441,6 +444,7 @@ public final class Incursao {
     private static void bombaExplodiuSuaTerra(MinecraftServer server, ServerWorld mundo) {
         boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
         avisar(server, "§4§lA BOMBA DELES DETONOU ANTES DA COLISÃO!");
+        Multiverso.terminou(Multiverso.CAIU);
         avisar(server, "§cA sua Terra foi destruída. §7Do outro lado, o céu deles voltou a ficar azul.");
         if (nucleo != null && mundo.isChunkLoaded(nucleo))
             mundo.createExplosion(null, nucleo.getX() + 0.5, nucleo.getY() + 0.5, nucleo.getZ() + 0.5,
@@ -477,6 +481,7 @@ public final class Incursao {
     private static void colidir(MinecraftServer server, ServerWorld mundo) {
         boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
         avisar(server, "§4§lCOLISÃO!");
+        Multiverso.terminou(Multiverso.CAIU);
         avisar(server, "§8§oVocê ouve bilhões de vozes. Depois, nenhuma.");
         for (ServerPlayerEntity p : naSuperficie(server)) {
             ServerWorld onde = p.getServerWorld();
