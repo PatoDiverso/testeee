@@ -50,6 +50,7 @@ public final class SegurarIncursaoVfx {
         final UUID jogador;
         int tempo;
         Vec3d direcaoInicial;
+        UUID magneto;
 
         EstadoSegurar(UUID jogador, int tempo, Vec3d dir) {
             this.jogador = jogador;
@@ -69,6 +70,7 @@ public final class SegurarIncursaoVfx {
             UUID id = buf.readUuid();
             boolean ativo = buf.readBoolean();
             int tempo = buf.readInt();
+            UUID magneto = buf.readBoolean() ? buf.readUuid() : null;
             client.execute(() -> {
                 if (ativo) {
                     EstadoSegurar e = segurando.get(id);
@@ -89,6 +91,8 @@ public final class SegurarIncursaoVfx {
                 } else {
                     segurando.remove(id);
                 }
+                EstadoSegurar atual = segurando.get(id);
+                if (atual != null) atual.magneto = magneto;
             });
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -159,6 +163,10 @@ public final class SegurarIncursaoVfx {
             AneisVfx.anelLuminoso(b, mat, pRel, new Vector3f(0, 1, 0), 1.8f + forca * 1.1f, 0.14f, PESSEGO_OURO, 0.45f * forca);
             AneisVfx.anelLuminoso(b, mat, pRel, new Vector3f(0, 1, 0), 1.6f + forca * 0.9f, 0.05f, BRANCO_QUENTE, 0.7f * forca);
 
+            PlayerEntity mag = e.magneto == null ? null : ctx.world().getPlayerByUuid(e.magneto);
+            if (mag != null)
+                desenharAjudaMagnetica(b, mat, cam, mag.getLerpedPos(delta), focoCeu, direita, t);
+
             tess.draw();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableBlend();
@@ -193,6 +201,30 @@ public final class SegurarIncursaoVfx {
                     m, vcp, ctx.world(), 0);
             m.pop();
         }
+    }
+
+    /** Magneto ajudando: feixes roxo/azul até o céu, aros magnéticos e metal subindo. */
+    private static void desenharAjudaMagnetica(BufferBuilder b, Matrix4f mat, Vec3d cam, Vec3d mag,
+                                               Vec3d foco, Vec3d direita, float t) {
+        final int roxo = 0xB848FF, azul = 0x38B8FF;
+        Vec3d mao = mag.add(0, 1.4, 0), dir = foco.subtract(mao);
+        desenharHeliceEnergia(b, mat, cam, mao.add(direita.multiply(0.6)), foco.add(direita.multiply(9)), direita, -t, 1f);
+        desenharHeliceEnergia(b, mat, cam, mao.add(direita.multiply(-0.6)), foco.add(direita.multiply(-9)), direita, -t, 1f);
+
+        Vector3f ceu = rel(foco, cam);
+        for (int i = 0; i < 3; i++) {
+            Vector3f n = new Vector3f((float) Math.sin(t * 0.03 + i * 2), 0.6f, (float) Math.cos(t * 0.03 + i * 2));
+            anelSuave(b, mat, ceu, n, 21f + i * 3f, 1.8f, i % 2 == 0 ? roxo : azul, 0.7f);
+        }
+        // placas de metal puxadas do chão até o céu
+        for (int i = 0; i < 6; i++) {
+            double f = (t * 0.012 + i / 6.0) % 1.0;
+            MagnetoVfx.fragmentosMetal(b, mat, rel(mao.add(dir.multiply(f)), cam), 3,
+                    1.5f + (float) f * 4f, t * 0.2f + i, 0.4f + (float) f, 0.9f);
+        }
+        Vector3f pes = rel(mag.add(0, 0.2, 0), cam);
+        anelSuave(b, mat, pes, new Vector3f(0, 1, 0), 2.4f, 0.5f, roxo, 0.9f);
+        anelSuave(b, mat, pes, new Vector3f(0, 1, 0), 3.4f + (float) Math.sin(t * 0.3) * 0.4f, 0.25f, azul, 0.8f);
     }
 
     /** Cinco bolhas/anéis cósmicos gigantes se cruzando + névoa azulada translúcida e aros equatoriais dourados. */

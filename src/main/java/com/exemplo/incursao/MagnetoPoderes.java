@@ -371,6 +371,7 @@ public final class MagnetoPoderes {
                 // sozinho não mexe na incursão: só ajuda quem está segurando com os Dez Anéis
                 if (p.getWorld().getRegistryKey() == World.OVERWORLD && Aneis.alguemSegurando() && Incursao.podeSegurarComAneis()) {
                     Incursao.atrasar(60 * 20);
+                    Aneis.ajudaMagnetica(p.getServer(), p.getUuid());
                     p.getServer().getPlayerManager().broadcast(
                             Text.literal("§5O Domínio Magnético ajudou os Dez Anéis: +1 minuto!"), false);
                 }

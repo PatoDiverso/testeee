@@ -32,6 +32,7 @@ public final class Aneis {
 
     private static final class Uso {
         int tempo;
+        UUID magneto; // quem está ajudando com o Domínio Magnético
         final ServerBossBar barra = new ServerBossBar(Text.literal("Dez Anéis"), BossBar.Color.BLUE, BossBar.Style.PROGRESS);
     }
 
@@ -91,6 +92,14 @@ public final class Aneis {
     /** Há alguém segurando a incursão com os anéis agora? */
     static boolean alguemSegurando() {
         return !usando.isEmpty();
+    }
+
+    /** Liga o efeito magnético em quem está segurando. */
+    static void ajudaMagnetica(MinecraftServer server, UUID magneto) {
+        usando.forEach((id, uso) -> {
+            uso.magneto = magneto;
+            sincronizarEstado(server, id, true, uso.tempo);
+        });
     }
 
     /** Segundos até poder segurar a incursão de novo. */
@@ -173,11 +182,15 @@ public final class Aneis {
     }
 
     private static void sincronizarEstado(MinecraftServer server, UUID id, boolean ativo, int tempo) {
+        Uso uso = usando.get(id);
+        UUID magneto = uso == null ? null : uso.magneto;
         for (ServerPlayerEntity alvo : server.getPlayerManager().getPlayerList()) {
             net.minecraft.network.PacketByteBuf buf = net.fabricmc.fabric.api.networking.v1.PacketByteBufs.create();
             buf.writeUuid(id);
             buf.writeBoolean(ativo);
             buf.writeInt(tempo);
+            buf.writeBoolean(magneto != null);
+            if (magneto != null) buf.writeUuid(magneto);
             ServerPlayNetworking.send(alvo, SEGURAR_ESTADO, buf);
         }
     }

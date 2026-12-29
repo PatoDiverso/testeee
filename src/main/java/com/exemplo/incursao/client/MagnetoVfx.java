@@ -220,7 +220,7 @@ public final class MagnetoVfx {
     }
 
     /** Fragmentos metálicos alongados flutuando em órbita com brilho azul/roxo nas bordas. */
-    private static void fragmentosMetal(BufferBuilder b, Matrix4f m, Vector3f centro, int qtd,
+    static void fragmentosMetal(BufferBuilder b, Matrix4f m, Vector3f centro, int qtd,
                                           float raio, float fase, float tam, float alfa) {
         int mr = METAL >> 16 & 255, mg = METAL >> 8 & 255, mb = METAL & 255;
         int ca = (int) (Math.min(1f, alfa) * 255);
