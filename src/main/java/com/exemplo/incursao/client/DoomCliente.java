@@ -46,6 +46,9 @@ final class DoomCliente {
 
     private record Arco(Vec3d de, Vec3d ate, int cor, int fim, long semente) {}
     private static final List<Arco> ARCOS = new ArrayList<>();
+    private static final java.util.Map<UUID, Integer> CAMPOS = new java.util.HashMap<>();
+    private record FendaVis(Vec3d pos, int fim) {}
+    private static final List<FendaVis> FENDAS = new ArrayList<>();
 
     private record EspecimeJogador(UUID uuid, String nick, BlockPos pos) {}
     private static final List<EspecimeJogador> JOGADORES = new ArrayList<>();
@@ -74,6 +77,19 @@ final class DoomCliente {
             int cor = buf.readInt(), duracao = buf.readInt();
             client.execute(() -> ARCOS.add(new Arco(de, ate, cor, relogio + duracao, RNG.nextLong())));
         });
+        ClientPlayNetworking.registerGlobalReceiver(DoomPoderes.CAMPO_SYNC, (client, handler, buf, sender) -> {
+            UUID dono = buf.readUuid();
+            int ticks = buf.readInt();
+            client.execute(() -> {
+                if (ticks > 0) CAMPOS.put(dono, relogio + ticks);
+                else CAMPOS.remove(dono);
+            });
+        });
+        ClientPlayNetworking.registerGlobalReceiver(DoomPoderes.FENDA_SYNC, (client, handler, buf, sender) -> {
+            Vec3d pos = new Vec3d(buf.readDouble(), buf.readDouble(), buf.readDouble());
+            int ticks = buf.readInt();
+            client.execute(() -> FENDAS.add(new FendaVis(pos, relogio + ticks)));
+        });
         ClientPlayNetworking.registerGlobalReceiver(DoomArquivo.SYNC_ESPECIES, (client, handler, buf, sender) -> {
             int n = buf.readInt();
             List<EspecimeJogador> lista = new ArrayList<>(n);
@@ -97,6 +113,8 @@ final class DoomCliente {
             ARCOS.clear();
             JOGADORES.clear();
             PILARES_MOBS.clear();
+            CAMPOS.clear();
+            FENDAS.clear();
         });
         ClientTickEvents.END_CLIENT_TICK.register(DoomCliente::tick);
         TrinketRendererRegistry.registerRenderer(DoomPoderes.MANOPLA, (stack, slot, modelo, matrizes, consumidores, luz,
@@ -117,6 +135,8 @@ final class DoomCliente {
     private static void tick(MinecraftClient client) {
         if (!client.isPaused()) relogio++;
         ARCOS.removeIf(a -> relogio >= a.fim());
+        CAMPOS.values().removeIf(fim -> relogio >= fim);
+        FENDAS.removeIf(f -> relogio >= f.fim());
         var p = client.player;
         boolean apertado = client.options.useKey.isPressed(), clicou = apertado && !antes;
         antes = apertado;
@@ -139,10 +159,10 @@ final class DoomCliente {
             new ItemStack(Items.SHIELD),           // 1 Campo de Força
             new ItemStack(Items.LIGHTNING_ROD),    // 2 Tempestade
             new ItemStack(Items.FEATHER),          // 3 Ascensão
-            new ItemStack(Items.WITHER_ROSE),      // 4 Decreto de Doom
+            new ItemStack(Items.ENDER_EYE),        // 4 Fenda Arcana
             new ItemStack(Items.SPAWNER),          // 5 Colheita de Espécie
             new ItemStack(Items.ENDER_PEARL),      // 6 Portal de Doom
-            new ItemStack(Items.CHAIN)             // 7 Correntes de Latveria
+            new ItemStack(Items.NETHERITE_SCRAP)   // 7 Punho de Latveria
     };
 
     private static void barra(DrawContext g) {
@@ -181,9 +201,60 @@ final class DoomCliente {
     private static void desenharMundo(WorldRenderContext ctx) {
         if (ctx.consumers() == null) return;
         desenharArcos(ctx);
+        desenharCampos(ctx);
+        desenharFendas(ctx);
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.world != null && client.world.getRegistryKey().equals(DoomArquivo.DOOM)) {
             desenharHologramas(ctx, client);
+        }
+    }
+
+    /** Cúpula 3D de energia verde translúcida em volta de quem ativou o Campo de Força. */
+    private static void desenharCampos(WorldRenderContext ctx) {
+        if (CAMPOS.isEmpty()) return;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null) return;
+        Vec3d cam = ctx.camera().getPos();
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        VertexConsumer vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
+        float t = relogio + ctx.tickDelta();
+        for (var entry : CAMPOS.entrySet()) {
+            var dono = client.world.getPlayerByUuid(entry.getKey());
+            if (dono == null || !dono.isAlive()) continue;
+            Vec3d c = dono.getLerpedPos(ctx.tickDelta()).add(0, 1.0, 0).subtract(cam);
+            float r = 2.6f;
+            // 3 meridianos + 3 anéis horizontais girando (estilo escudo geodésico de Latveria)
+            for (int h = -1; h <= 1; h++) {
+                double y = c.y + h * 0.95;
+                double rh = Math.sqrt(Math.max(0.2, r * r - (h * 0.95) * (h * 0.95)));
+                desenharRunaHex(vc, m, c.x, y, c.z, t * (h == 0 ? 0.04 : -0.03) + h, 0x35FF60, (float) rh, 150);
+            }
+            for (int k = 0; k < 3; k++) {
+                double ang = t * 0.025 + k * Math.PI / 3.0;
+                double nx = Math.cos(ang), nz = Math.sin(ang);
+                for (int s = 0; s < 12; s++) {
+                    double a1 = s * Math.PI * 2 / 12, a2 = (s + 1) * Math.PI * 2 / 12;
+                    Vec3d p1 = new Vec3d(c.x + nx * Math.cos(a1) * r, c.y + Math.sin(a1) * r, c.z + nz * Math.cos(a1) * r);
+                    Vec3d p2 = new Vec3d(c.x + nx * Math.cos(a2) * r, c.y + Math.sin(a2) * r, c.z + nz * Math.cos(a2) * r);
+                    TelaMachado.faixa(vc, m, p1, p2, new Vec3d(0, 0.055, 0), 0x45FF80, 115);
+                }
+            }
+        }
+    }
+
+    /** Singularidade verde giratória para a nova habilidade Fenda Arcana. */
+    private static void desenharFendas(WorldRenderContext ctx) {
+        if (FENDAS.isEmpty()) return;
+        Vec3d cam = ctx.camera().getPos();
+        Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
+        VertexConsumer vc = ctx.consumers().getBuffer(RenderLayer.getLightning());
+        float t = relogio + ctx.tickDelta();
+        for (FendaVis f : FENDAS) {
+            Vec3d c = f.pos().subtract(cam);
+            float pulso = 1.6f + 0.35f * (float) Math.sin(t * 0.35);
+            desenharRunaHex(vc, m, c.x, c.y, c.z, t * 0.12, 0x35FF60, pulso, 220);
+            desenharRunaHex(vc, m, c.x, c.y + 0.4, c.z, -t * 0.10, 0xA0FFC0, pulso * 0.65f, 200);
+            desenharRunaHex(vc, m, c.x, c.y - 0.4, c.z, t * 0.15, 0x10B038, pulso * 0.85f, 190);
         }
     }
 
@@ -293,12 +364,17 @@ final class DoomCliente {
     }
 
     private static void desenharRunaHex(VertexConsumer vc, Matrix4f mat, double bx, double by, double bz, double giro, int cor) {
+        desenharRunaHex(vc, mat, bx, by, bz, giro, cor, 1.15f, 175);
+    }
+
+    private static void desenharRunaHex(VertexConsumer vc, Matrix4f mat, double bx, double by, double bz,
+                                        double giro, int cor, float raio, int alfa) {
         for (int seg = 0; seg < 6; seg++) {
             double a1 = giro + seg * Math.PI / 3.0;
             double a2 = giro + (seg + 1) * Math.PI / 3.0;
-            Vec3d p1 = new Vec3d(bx + Math.cos(a1) * 1.15, by, bz + Math.sin(a1) * 1.15);
-            Vec3d p2 = new Vec3d(bx + Math.cos(a2) * 1.15, by, bz + Math.sin(a2) * 1.15);
-            TelaMachado.faixa(vc, mat, p1, p2, new Vec3d(0, 0.08, 0), cor, 175);
+            Vec3d p1 = new Vec3d(bx + Math.cos(a1) * raio, by, bz + Math.sin(a1) * raio);
+            Vec3d p2 = new Vec3d(bx + Math.cos(a2) * raio, by, bz + Math.sin(a2) * raio);
+            TelaMachado.faixa(vc, mat, p1, p2, new Vec3d(0, 0.08, 0), cor, alfa);
         }
     }
 

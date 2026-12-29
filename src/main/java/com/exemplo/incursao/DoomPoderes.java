@@ -54,13 +54,24 @@ public final class DoomPoderes {
             "Campo de Força",
             "Tempestade",
             "Ascensão",
-            "Decreto de Doom",
+            "Fenda Arcana",
             "Colheita de Espécie",
             "Portal de Doom",
-            "Correntes de Latveria"
+            "Punho de Latveria"
     };
-    private static final int[] RECARGA = {25, 240, 180, 140, 1000, 100, 80, 180}; // ticks
+    private static final int[] RECARGA = {25, 240, 180, 140, 320, 100, 80, 60}; // ticks
     private static final Map<UUID, int[]> LIVRE = new HashMap<>();
+    private static final Map<UUID, Integer> CAMPOS_ATIVOS = new HashMap<>(); // player -> ticks restantes do escudo 3D
+    private static final class Fenda {
+        final ServerWorld world;
+        final Vec3d pos;
+        final UUID dono;
+        int resta;
+        Fenda(ServerWorld world, Vec3d pos, UUID dono, int resta) {
+            this.world = world; this.pos = pos; this.dono = dono; this.resta = resta;
+        }
+    }
+    private static final List<Fenda> FENDAS = new java.util.ArrayList<>();
     private static final DustParticleEffect VERDE = new DustParticleEffect(new Vector3f(0.1f, 1f, 0.28f), 1.9f);
     private static final DustParticleEffect ESMERALDA = new DustParticleEffect(new Vector3f(0.35f, 1f, 0.65f), 1.3f);
     private static final DustParticleEffect PRETO = new DustParticleEffect(new Vector3f(0.02f, 0.06f, 0.02f), 2.4f);
@@ -81,6 +92,8 @@ public final class DoomPoderes {
     public static final Identifier ABRIR_MENU = new Identifier("incursao", "doom_menu");
     public static final Identifier TELEPORTAR = new Identifier("incursao", "doom_tp");
     public static final Identifier ARCO = new Identifier("incursao", "doom_arco");
+    public static final Identifier CAMPO_SYNC = new Identifier("incursao", "doom_campo");
+    public static final Identifier FENDA_SYNC = new Identifier("incursao", "doom_fenda");
 
     static void registrar() {
         DoomArquivo.registrar();
@@ -106,6 +119,8 @@ public final class DoomPoderes {
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             int agora = server.getTicks();
+            tickCampos(server, agora);
+            tickFendas(server, agora);
             for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
                 if (agora % 3 != 0 || !equipado(p)) continue;
                 double a = Math.toRadians(p.bodyYaw), lado = p.getMainArm() == Arm.RIGHT ? -0.45 : 0.45;
@@ -126,6 +141,8 @@ public final class DoomPoderes {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LIVRE.clear();
             PODER.clear();
+            CAMPOS_ATIVOS.clear();
+            FENDAS.clear();
         });
     }
 
@@ -165,7 +182,7 @@ public final class DoomPoderes {
             }
             case 4 -> {
                 livre[id] = agora + RECARGA[id];
-                decreto(w, p);
+                fendaArcana(w, p);
             }
             case 5 -> {
                 if (colheita(w, p)) livre[id] = agora + RECARGA[id];
@@ -176,7 +193,7 @@ public final class DoomPoderes {
             }
             default -> {
                 livre[id] = agora + RECARGA[id];
-                correntes(w, p);
+                punhoLatveria(w, p);
             }
         }
     }
@@ -214,22 +231,66 @@ public final class DoomPoderes {
         som(w, p, SoundEvents.ENTITY_WARDEN_SONIC_BOOM, 0.9f, 1.15f);
     }
 
-    /** 1: Campo de Força — cúpula geodésica de Latveria com empurrão e onda de choque. */
+    /** 1: Campo de Força — escudo ativo de 8s com cúpula 3D, repulsão contínua e reflexão de projéteis. */
     private static void campo(ServerWorld w, ServerPlayerEntity p) {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 180, 3, false, false));
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 180, 3, false, false));
+        CAMPOS_ATIVOS.put(p.getUuid(), 160);
+        enviarCampo(w, p.getUuid(), 160);
         for (LivingEntity alvo : inimigos(w, p, 8)) {
             alvo.takeKnockback(2.6, p.getX() - alvo.getX(), p.getZ() - alvo.getZ());
-            ferir(w, p, alvo, 4);
+            ferir(w, p, alvo, 5);
         }
-        for (double h = 0; h <= 2.8; h += 0.45) {
-            double r = Math.sqrt(Math.max(0.1, 9.0 - h * h));
-            anel(w, p.getPos().add(0, h, 0), r, h % 0.9 < 0.45 ? VERDE : PRETO);
-        }
-        anel(w, p.getPos().add(0, 0.2, 0), 6.5, ESMERALDA);
-        nuvem(w, ParticleTypes.END_ROD, p.getPos().add(0, 1.2, 0), 25, 1.2);
+        anel(w, p.getPos().add(0, 0.25, 0), 4.5, ESMERALDA);
+        nuvem(w, ParticleTypes.END_ROD, p.getPos().add(0, 1.2, 0), 25, 1.4);
         som(w, p, SoundEvents.ITEM_SHIELD_BLOCK, 1.2f, 0.7f);
-        som(w, p, SoundEvents.BLOCK_BEACON_ACTIVATE, 0.9f, 1.3f);
+        som(w, p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.0f, 1.25f);
+    }
+
+    private static void tickCampos(MinecraftServer server, int agora) {
+        if (CAMPOS_ATIVOS.isEmpty()) return;
+        var it = CAMPOS_ATIVOS.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            UUID id = entry.getKey();
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            if (p == null || !p.isAlive() || p.isSpectator()) {
+                it.remove();
+                continue;
+            }
+            int resta = entry.getValue() - 1;
+            if (resta <= 0) {
+                it.remove();
+                enviarCampo(p.getServerWorld(), id, 0);
+                continue;
+            }
+            entry.setValue(resta);
+            ServerWorld w = p.getServerWorld();
+            // Reflete projéteis que encostarem na cúpula!
+            for (var proj : w.getEntitiesByClass(net.minecraft.entity.projectile.ProjectileEntity.class,
+                    p.getBoundingBox().expand(3.6), e -> e.isAlive() && e.getOwner() != p)) {
+                Vec3d dir = proj.getPos().subtract(p.getPos().add(0, 1.0, 0)).normalize().multiply(1.5);
+                proj.setVelocity(dir);
+                proj.velocityModified = true;
+                nuvem(w, ESMERALDA, proj.getPos(), 6, 0.15);
+            }
+            if (agora % 6 == 0) {
+                for (LivingEntity alvo : inimigos(w, p, 4.2)) {
+                    alvo.takeKnockback(1.1, p.getX() - alvo.getX(), p.getZ() - alvo.getZ());
+                    ferir(w, p, alvo, 1.5f);
+                }
+            }
+            if (agora % 20 == 0) enviarCampo(w, id, resta);
+        }
+    }
+
+    private static void enviarCampo(ServerWorld w, UUID dono, int ticks) {
+        for (ServerPlayerEntity obs : PlayerLookup.world(w)) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeUuid(dono);
+            buf.writeInt(ticks);
+            ServerPlayNetworking.send(obs, CAMPO_SYNC, buf);
+        }
     }
 
     /** 2: Tempestade de Latveria — pilares de raios verdes caindo do céu nos inimigos. */
@@ -267,22 +328,72 @@ public final class DoomPoderes {
         som(w, p, SoundEvents.ENTITY_ILLUSIONER_CAST_SPELL, 1.0f, 1.2f);
     }
 
-    /** 4: Decreto de Doom — ondas rúnicas maciças, raios verdes e levitação de inimigos em 26 blocos. */
-    private static void decreto(ServerWorld w, ServerPlayerEntity p) {
-        for (LivingEntity alvo : inimigos(w, p, 26)) {
-            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.LEVITATION, alvo instanceof PlayerEntity ? 25 : 70, 1, false, false));
-            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, 220, 1, false, false));
-            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WITHER, 100, 0, false, false));
-            enviarArco(w, alvo.getPos().add(0, 20, 0), alvo.getPos().add(0, 1, 0), 0x20FF50, 22);
-            raio(w, alvo);
-            ferir(w, p, alvo, 22);
+    /** 4: Fenda Arcana (NOVA, no lugar de Decreto de Doom) — singularidade verde que puxa inimigos e detona no fim. */
+    private static void fendaArcana(ServerWorld w, ServerPlayerEntity p) {
+        Vec3d centro = p.raycast(28, 0, false).getPos().add(0, 1.8, 0);
+        FENDAS.add(new Fenda(w, centro, p.getUuid(), 100));
+        enviarFenda(w, centro, 100);
+        nuvem(w, ParticleTypes.REVERSE_PORTAL, centro, 50, 0.8);
+        nuvem(w, VERDE, centro, 40, 1.0);
+        som(w, p, SoundEvents.ENTITY_WITHER_SPAWN, 0.9f, 1.3f);
+    }
+
+    private static void tickFendas(MinecraftServer server, int agora) {
+        if (FENDAS.isEmpty()) return;
+        var it = FENDAS.iterator();
+        while (it.hasNext()) {
+            Fenda f = it.next();
+            ServerWorld w = f.world;
+            ServerPlayerEntity dono = server.getPlayerManager().getPlayer(f.dono);
+            f.resta--;
+            if (f.resta <= 0) {
+                it.remove();
+                // Detonação final em onda de choque esmeralda!
+                nuvem(w, ParticleTypes.EXPLOSION_EMITTER, f.pos, 2, 0.5);
+                nuvem(w, VERDE, f.pos, 90, 2.5);
+                anel(w, f.pos.add(0, -1.0, 0), 8.0, ESMERALDA);
+                w.playSound(null, f.pos.x, f.pos.y, f.pos.z, SoundEvents.ENTITY_GENERIC_EXPLODE,
+                        SoundCategory.PLAYERS, 1.4f, 0.7f);
+                if (dono != null) {
+                    Box caixa = new Box(f.pos.add(-9, -6, -9), f.pos.add(9, 6, 9));
+                    for (LivingEntity alvo : w.getEntitiesByClass(LivingEntity.class, caixa,
+                            e -> e.isAlive() && e != dono && (e instanceof Monster || Pvp.alvo(dono, e)))) {
+                        ferir(w, dono, alvo, 18);
+                        Vec3d fora = alvo.getPos().subtract(f.pos).normalize().multiply(1.8);
+                        alvo.addVelocity(fora.x, 0.65, fora.z);
+                        alvo.velocityModified = true;
+                    }
+                }
+                continue;
+            }
+            // Puxa inimigos para o núcleo da fenda
+            Box caixa = new Box(f.pos.add(-10, -7, -10), f.pos.add(10, 7, 10));
+            for (LivingEntity alvo : w.getEntitiesByClass(LivingEntity.class, caixa,
+                    e -> e.isAlive() && (dono == null || (e != dono && (e instanceof Monster || Pvp.alvo(dono, e)))))) {
+                Vec3d puxao = f.pos.subtract(alvo.getPos()).normalize().multiply(0.18);
+                alvo.addVelocity(puxao.x, puxao.y + 0.04, puxao.z);
+                alvo.velocityModified = true;
+                if (agora % 15 == 0 && dono != null) {
+                    enviarArco(w, f.pos, alvo.getPos().add(0, alvo.getHeight() * 0.5, 0), 0x35FF60, 10);
+                    ferir(w, dono, alvo, 4);
+                    alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.WITHER, 60, 0, false, false));
+                    alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 1, false, false));
+                }
+            }
+            if (agora % 4 == 0) {
+                nuvem(w, VERDE, f.pos, 6, 0.9);
+                nuvem(w, PRETO, f.pos, 4, 0.5);
+            }
         }
-        for (int r = 3; r <= 26; r += 3)
-            anel(w, p.getPos().add(0, 0.25, 0), r, r % 2 == 0 ? PRETO : VERDE);
-        espiral(w, p.getPos(), 2.5, 7.5);
-        nuvem(w, ParticleTypes.REVERSE_PORTAL, p.getPos().add(0, 1.5, 0), 80, 2.5);
-        som(w, p, SoundEvents.ENTITY_WITHER_SPAWN, 1.0f, 0.7f);
-        som(w, p, SoundEvents.ENTITY_GENERIC_EXPLODE, 0.9f, 0.6f);
+    }
+
+    private static void enviarFenda(ServerWorld w, Vec3d pos, int ticks) {
+        for (ServerPlayerEntity obs : PlayerLookup.world(w)) {
+            PacketByteBuf buf = PacketByteBufs.create();
+            buf.writeDouble(pos.x); buf.writeDouble(pos.y); buf.writeDouble(pos.z);
+            buf.writeInt(ticks);
+            ServerPlayNetworking.send(obs, FENDA_SYNC, buf);
+        }
     }
 
     /** 5: Colheita de Espécie (NOVA) — captura mob/invasor/player com < 25% de vida para a Dimensão de Doom. */
@@ -373,30 +484,41 @@ public final class DoomPoderes {
         p.playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 1.1f, 0.7f);
     }
 
-    /** 7: Correntes de Latveria (NOVA) — prende até 6 inimigos com correntes verdes místicas e puxa levemente. */
-    private static void correntes(ServerWorld w, ServerPlayerEntity p) {
-        List<LivingEntity> alvos = inimigos(w, p, 16);
-        int limite = Math.min(6, alvos.size());
-        if (limite == 0) {
-            anel(w, p.getPos().add(0, 1.0, 0), 3.0, VERDE);
-            som(w, p, SoundEvents.BLOCK_CHAIN_PLACE, 1.0f, 0.6f);
-            return;
-        }
-        Vec3d mao = p.getEyePos().add(0, -0.35, 0);
-        for (int i = 0; i < limite; i++) {
-            LivingEntity alvo = alvos.get(i);
-            Vec3d alvoPos = alvo.getPos().add(0, alvo.getHeight() * 0.5, 0);
-            enviarArco(w, mao, alvoPos, 0x45FF80, 20);
-            Vec3d puxao = p.getPos().subtract(alvo.getPos()).normalize().multiply(0.85);
-            alvo.addVelocity(puxao.x, 0.25, puxao.z);
+    /** 7: Punho de Latveria (NOVA corpo a corpo) — avanço curto + soco de energia verde devastador em cone frontal. */
+    private static void punhoLatveria(ServerWorld w, ServerPlayerEntity p) {
+        Vec3d frente = p.getRotationVector().normalize();
+        Vec3d horiz = new Vec3d(frente.x, 0, frente.z);
+        if (horiz.lengthSquared() > 1e-4) horiz = horiz.normalize();
+        // Avanço curto de impacto
+        p.addVelocity(horiz.x * 0.75, 0.12, horiz.z * 0.75);
+        p.velocityModified = true;
+
+        Vec3d impacto = p.getEyePos().add(frente.multiply(2.8));
+        Vec3d direita = horiz.crossProduct(new Vec3d(0, 1, 0)).normalize();
+        // Arco luminoso de corte do soco na frente da manopla
+        enviarArco(w, impacto.subtract(direita.multiply(2.2)), impacto.add(direita.multiply(2.2)), 0x45FF80, 10);
+        nuvem(w, VERDE, impacto, 50, 1.2);
+        nuvem(w, PRETO, impacto, 20, 0.7);
+        nuvem(w, ParticleTypes.SWEEP_ATTACK, impacto, 4, 0.9);
+        anel(w, p.getPos().add(horiz.multiply(2.5)).add(0, 0.2, 0), 2.8, ESMERALDA);
+
+        int acertou = 0;
+        for (LivingEntity alvo : w.getEntitiesByClass(LivingEntity.class, p.getBoundingBox().expand(5.5),
+                e -> e != p && e.isAlive() && (e instanceof Monster || Pvp.alvo(p, e)))) {
+            Vec3d dirAlvo = alvo.getPos().subtract(p.getPos());
+            Vec3d dirN = new Vec3d(dirAlvo.x, 0, dirAlvo.z).normalize();
+            if (horiz.dotProduct(dirN) < 0.15) continue; // apenas cone frontal
+            acertou++;
+            ferir(w, p, alvo, 18);
+            alvo.addVelocity(horiz.x * 1.65, 0.65, horiz.z * 1.65);
             alvo.velocityModified = true;
-            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 80, 5, false, false));
-            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.GLOWING, 80, 0, false, false));
-            ferir(w, p, alvo, 8);
-            anel(w, alvo.getPos().add(0, 1.0, 0), 1.3, VERDE);
+            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 2, false, false));
+            alvo.addStatusEffect(new StatusEffectInstance(StatusEffects.MINING_FATIGUE, 60, 1, false, false));
+            nuvem(w, ParticleTypes.END_ROD, alvo.getPos().add(0, 1.0, 0), 12, 0.35);
         }
-        som(w, p, SoundEvents.BLOCK_CHAIN_PLACE, 1.2f, 0.6f);
-        som(w, p, SoundEvents.ENTITY_ILLUSIONER_PREPARE_MIRROR, 1.0f, 0.8f);
+        som(w, p, SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, 1.2f, 0.7f);
+        som(w, p, acertou > 0 ? SoundEvents.BLOCK_ANVIL_LAND : SoundEvents.ENTITY_GENERIC_EXPLODE,
+                acertou > 0 ? 0.9f : 0.6f, 0.85f);
     }
 
     private static List<LivingEntity> inimigos(ServerWorld w, PlayerEntity p, double raio) {

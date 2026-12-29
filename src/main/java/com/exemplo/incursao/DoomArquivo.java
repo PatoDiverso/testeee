@@ -94,6 +94,36 @@ public final class DoomArquivo extends PersistentState {
     static void registrar() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 sincronizar(server, handler.getPlayer()));
+        // Sem OP: agachado + botão direito no pilar/espécime dentro da Câmara de Doom remove a espécie!
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (world.isClient || world.getRegistryKey() != DOOM || !player.isSneaking()
+                    || hand != net.minecraft.util.Hand.MAIN_HAND || !DoomPoderes.equipado(player))
+                return net.minecraft.util.ActionResult.PASS;
+            MinecraftServer server = player.getServer();
+            if (server == null) return net.minecraft.util.ActionResult.PASS;
+            DoomArquivo arq = get(server);
+            BlockPos clicado = hit.getBlockPos();
+            List<String> listaMobs = new ArrayList<>(arq.mobs);
+            for (int i = 0; i < listaMobs.size(); i++) {
+                if (slotPos(i).getSquaredDistance(clicado) <= 6.25) {
+                    String id = listaMobs.get(i);
+                    remover(server, id);
+                    player.sendMessage(Text.literal("§aEspécie removida: §f" + id), true);
+                    return net.minecraft.util.ActionResult.SUCCESS;
+                }
+            }
+            int offset = listaMobs.size();
+            List<String> listaNicks = new ArrayList<>(arq.jogadores.values());
+            for (int j = 0; j < listaNicks.size(); j++) {
+                if (slotPos(offset + j).getSquaredDistance(clicado) <= 6.25) {
+                    String nick = listaNicks.get(j);
+                    remover(server, nick);
+                    player.sendMessage(Text.literal("§aEspécie removida: §f" + nick), true);
+                    return net.minecraft.util.ActionResult.SUCCESS;
+                }
+            }
+            return net.minecraft.util.ActionResult.PASS;
+        });
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, registry, env) ->
                 dispatcher.register(net.minecraft.server.command.CommandManager.literal("doom")
                         .requires(s -> s.hasPermissionLevel(2))
