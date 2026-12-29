@@ -32,6 +32,7 @@ public final class Incursao {
     private static boolean ativa, destruida, novaTerra;
     private static int tempo, total, depois;
     private static boolean empurrando;
+    static boolean jaSegurou; // os Dez Anéis só seguram uma vez por incursão
     private static int empurrao;
     private static final int EMPURRAO = 400; // 20 s até sumir no horizonte
     private static BlockPos nucleo;
@@ -55,6 +56,7 @@ public final class Incursao {
         mundo.setWeather(0, segundos * 20, true, false);
         tempo = 0;
         total = segundos * 20;
+        jaSegurou = false;
         avisar(server, "§4§lINCURSÃO DETECTADA! §cOutra Terra está se aproximando.");
         Missao.iniciar(server, alvo);
         return true;

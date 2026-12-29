@@ -33,6 +33,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -175,7 +176,7 @@ public final class MagnetoPoderes {
         return t -> {
             Vec3d foco = p.getEyePos().add(p.getRotationVector().multiply(4.2));
             for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(10 * forca),
-                    x -> x != p && x.isAlive() && (x instanceof ItemEntity || x instanceof ProjectileEntity || ehInimigo(p, x)))) {
+                    x -> agarravel(p, x))) {
                 Vec3d dir = foco.subtract(e.getPos());
                 if (dir.length() > 0.6) {
                     e.setVelocity(dir.normalize().multiply(Math.min(0.8, dir.length() * 0.2)));
@@ -187,13 +188,14 @@ public final class MagnetoPoderes {
                 p.getServerWorld().spawnParticles(t % 10 == 0 ? ROXO : AZUL, foco.x, foco.y, foco.z, 4, 0.6, 0.6, 0.6, 0);
             }
             if (t == 55) {
-                Vec3d chute = p.getRotationVector().multiply(1.4 * forca).add(0, 0.25, 0);
+                Vec3d chute = p.getRotationVector().multiply(2.5 * forca).add(0, 0.9, 0);
                 for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(10),
-                        x -> x != p && x.isAlive() && (x instanceof ItemEntity || x instanceof ProjectileEntity || ehInimigo(p, x)))) {
+                        x -> agarravel(p, x))) {
                     if (e.getPos().squaredDistanceTo(foco) < 16) {
+                        // o dano vem antes: o recuo dele cortaria o arremesso pela metade
+                        if (e instanceof LivingEntity l) ferir(p, l, 6f * forca, 0);
                         e.setVelocity(chute);
                         e.velocityModified = true;
-                        if (e instanceof LivingEntity l && ehInimigo(p, l)) ferir(p, l, 6f * forca, 0);
                     }
                 }
                 som(p, SoundEvents.BLOCK_ANVIL_LAND, 0.65f);
@@ -366,6 +368,12 @@ public final class MagnetoPoderes {
             }
             // Fases 6-8: Grande explosão magnética e arremesso radial de todos os alvos levitados
             if (t == 85) {
+                // sozinho não mexe na incursão: só ajuda quem está segurando com os Dez Anéis
+                if (p.getWorld().getRegistryKey() == World.OVERWORLD && Aneis.alguemSegurando() && Incursao.podeSegurarComAneis()) {
+                    Incursao.atrasar(60 * 20);
+                    p.getServer().getPlayerManager().broadcast(
+                            Text.literal("§5O Domínio Magnético ajudou os Dez Anéis: +1 minuto!"), false);
+                }
                 for (Entity e : p.getServerWorld().getEntitiesByClass(Entity.class, p.getBoundingBox().expand(22),
                         x -> x != p && x.isAlive() && (x instanceof ItemEntity || ehInimigo(p, x)))) {
                     Vec3d fora = e.getPos().subtract(p.getPos());
@@ -382,6 +390,14 @@ public final class MagnetoPoderes {
             }
             return t >= 145;
         };
+    }
+
+    /** O que o Controle Magnético agarra: itens, projéteis, inimigos e, com PvP ligado, jogadores. */
+    private static boolean agarravel(ServerPlayerEntity p, Entity x) {
+        if (x == p || !x.isAlive()) return false;
+        if (x instanceof PlayerEntity j)
+            return p.getServer().isPvpEnabled() && !j.isSpectator() && !j.isCreative() && p.shouldDamagePlayer(j);
+        return x instanceof ItemEntity || x instanceof ProjectileEntity || ehInimigo(p, x);
     }
 
     private static boolean ehInimigo(ServerPlayerEntity p, Entity e) {

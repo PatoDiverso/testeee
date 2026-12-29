@@ -52,12 +52,17 @@ public final class Aneis {
 
     private static boolean pode(ServerPlayerEntity p) {
         return p.isAlive() && !p.isSpectator() && AneisPoderes.equipado(p)
-                && p.getWorld().getRegistryKey() == World.OVERWORLD && Incursao.podeSegurarComAneis();
+                && p.getWorld().getRegistryKey() == World.OVERWORLD && Incursao.podeEmpurrar();
     }
 
     private static void comecar(MinecraftServer server, ServerPlayerEntity p) {
         if (usando.containsKey(p.getUuid())) return;
-        if (!pode(p)) {
+        if (Incursao.jaSegurou && Incursao.podeEmpurrar()) {
+            if (AneisPoderes.equipado(p))
+                p.sendMessage(Text.literal("§7Os Dez Anéis já seguraram esta incursão."), true);
+            return;
+        }
+        if (!pode(p) || !Incursao.podeSegurarComAneis()) {
             if (AneisPoderes.equipado(p)) {
                 int restantes = Incursao.ticksAteImpacto();
                 if (restantes > 20 * 60) {
@@ -78,8 +83,14 @@ public final class Aneis {
         Uso uso = new Uso();
         uso.barra.addPlayer(p);
         usando.put(p.getUuid(), uso);
+        Incursao.jaSegurou = true;
         sincronizarEstado(server, p.getUuid(), true, 0);
         som(p, SoundEvents.BLOCK_BEACON_ACTIVATE, 1.4f);
+    }
+
+    /** Há alguém segurando a incursão com os anéis agora? */
+    static boolean alguemSegurando() {
+        return !usando.isEmpty();
     }
 
     /** Segundos até poder segurar a incursão de novo. */
