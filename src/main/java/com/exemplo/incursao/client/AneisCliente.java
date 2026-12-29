@@ -97,7 +97,7 @@ final class AneisCliente {
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         // com o machado na mão, quem aparece é a barra dele
-        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client)
+        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !AneisPoderes.equipado(client.player)) return;
         ItemStack[] icones = {new ItemStack(Items.GOLD_NUGGET), new ItemStack(Items.BLAZE_POWDER),
                 new ItemStack(Items.SHIELD), new ItemStack(Items.HEART_OF_THE_SEA), new ItemStack(Items.DRAGON_BREATH),

@@ -142,7 +142,7 @@ final class TeiaCliente {
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
         // com o machado na mão, quem aparece é a barra dele
-        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client)
+        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !Teia.equipado(client.player)) return;
         ItemStack[] icones = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
                 new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};

@@ -43,6 +43,7 @@ public class IncursaoClient implements ClientModInitializer {
         MagnetoVfx.registrar();
         TelaMachado.registrar();
         TeiaCliente.registrar();
+        DoomCliente.registrar();
         Feixe.registrar();
         TelaRepulsor.registrar();
         Salto.registrar();

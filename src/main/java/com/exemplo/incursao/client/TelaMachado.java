@@ -78,6 +78,8 @@ final class TelaMachado extends Screen {
                 if (segura(client)) {
                     poder = OrdemAtaques.proximo(OrdemAtaques.machado, poder);
                     enviar(10 + poder);
+                } else if (DoomCliente.segura(client)) {
+                    DoomCliente.trocar();
                 } else {
                     TeiaCliente.trocar(client); // mesma tecla para a teia
                     AneisCliente.trocar(client); // e para os anéis

@@ -76,7 +76,7 @@ final class MagnetoCliente {
 
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client)
+        if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !MagnetoPoderes.equipado(client.player)) return;
         ItemStack[] icones = {
                 new ItemStack(Items.IRON_INGOT),

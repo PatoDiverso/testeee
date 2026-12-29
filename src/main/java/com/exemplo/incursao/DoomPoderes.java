@@ -1,7 +1,10 @@
 package com.exemplo.incursao;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -11,11 +14,13 @@ import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.PacketByteBuf;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvent;
@@ -36,7 +41,7 @@ import java.util.UUID;
 
 /** Manopla do Doom: clique direito usa o poder, agachado + clique direito troca. */
 public final class DoomPoderes {
-    private static final String[] NOMES = {"Rajada Mística", "Campo de Força", "Tempestade", "Ascensão", "Decreto de Doom"};
+    public static final String[] NOMES = {"Rajada Mística", "Campo de Força", "Tempestade", "Ascensão", "Decreto de Doom"};
     private static final int[] RECARGA = {30, 300, 200, 160, 1200}; // ticks
     private static final Map<UUID, int[]> LIVRE = new HashMap<>();
     private static final DustParticleEffect VERDE = new DustParticleEffect(new Vector3f(0.1f, 1f, 0.25f), 1.8f);
@@ -60,7 +65,26 @@ public final class DoomPoderes {
         }
     };
 
+    public static final Identifier ESTADO = new Identifier("incursao", "doom_estado");
+    public static final Identifier TROCAR = new Identifier("incursao", "doom_trocar");
+
     static void registrar() {
+        ServerPlayNetworking.registerGlobalReceiver(TROCAR, (server, player, handler, buf, sender) -> server.execute(() -> {
+            ItemStack item = player.getMainHandStack().isOf(MANOPLA) ? player.getMainHandStack() : player.getOffHandStack();
+            if (item.isOf(MANOPLA)) trocar(item);
+        }));
+        ServerTickEvents.END_SERVER_TICK.register(server -> { // recargas para a barra
+            int agora = server.getTicks();
+            if (agora % 2 != 0) return;
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                if (!p.getMainHandStack().isOf(MANOPLA) && !p.getOffHandStack().isOf(MANOPLA)) continue;
+                int[] livre = LIVRE.get(p.getUuid());
+                PacketByteBuf buf = PacketByteBufs.create();
+                for (int i = 0; i < NOMES.length; i++)
+                    buf.writeInt(livre == null ? 0 : (Math.max(0, livre[i] - agora) + 19) / 20);
+                ServerPlayNetworking.send(p, ESTADO, buf);
+            }
+        });
         Registry.register(Registries.ITEM, new Identifier("incursao", "manopla_doom"), MANOPLA);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(MANOPLA));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> LIVRE.clear());
@@ -69,9 +93,7 @@ public final class DoomPoderes {
     private static void acionar(ServerWorld w, PlayerEntity p, ItemStack item) {
         int id = Math.floorMod(item.getOrCreateNbt().getInt("poder"), NOMES.length);
         if (p.isSneaking()) {
-            id = (id + 1) % NOMES.length;
-            item.getOrCreateNbt().putInt("poder", id);
-            p.sendMessage(Text.literal("§a[" + (id + 1) + "/" + NOMES.length + "] " + NOMES[id]), true);
+            trocar(item);
             return;
         }
         int agora = w.getServer().getTicks();
@@ -113,6 +135,11 @@ public final class DoomPoderes {
                 som(w, p, SoundEvents.ENTITY_WITHER_SPAWN);
             }
         }
+    }
+
+    private static void trocar(ItemStack item) {
+        var nbt = item.getOrCreateNbt();
+        nbt.putInt("poder", Math.floorMod(nbt.getInt("poder") + 1, NOMES.length));
     }
 
     private static void rajada(ServerWorld w, PlayerEntity p) {
