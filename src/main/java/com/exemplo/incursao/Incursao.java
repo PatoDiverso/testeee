@@ -348,9 +348,7 @@ public final class Incursao {
         if (outraSobrou) {
             enviarSync(server, 8f);
             for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers())) {
-                p.stopRiding();
-                Vec3d deriva = Cosmos.CASA.pos().add(0, 420, 1000);
-                p.teleport(server.getWorld(Cosmos.ESPACO), deriva.x, deriva.y, deriva.z, p.getYaw(), 0); // à deriva, sem nave!
+                ejetarSemNave(server, p, Cosmos.CASA.pos().add(0, 420, 1000));
             }
             return;
         }
@@ -358,18 +356,37 @@ public final class Incursao {
             if (novaTerra) {
                 NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
             } else {
-                // Sem Terra: fica à deriva no espaço SEM nave (ativa a nave de resgate 3D!)
-                NaveVoadora.cancelarEspera(p.getUuid());
-                p.stopRiding();
-                Vec3d deriva = Cosmos.CASA.pos().add(0, 420, 1000);
-                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                        net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
-                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                        net.minecraft.entity.effect.StatusEffects.RESISTANCE, 300, 4, false, false));
-                p.teleport(server.getWorld(Cosmos.ESPACO), deriva.x, deriva.y, deriva.z, p.getYaw(), 0f);
-                p.fallDistance = 0f;
+                ejetarSemNave(server, p, Cosmos.CASA.pos().add(0, 420, 1000));
             }
         }
+    }
+
+    /** Ejeção garantida SEM nave: cancela transferências pendentes, desmonta e remove naves próximas. */
+    private static void ejetarSemNave(MinecraftServer server, ServerPlayerEntity p, Vec3d deriva) {
+        ServerWorld espaco = server.getWorld(Cosmos.ESPACO);
+        if (espaco == null) return;
+        UUID id = p.getUuid();
+        NaveVoadora.cancelarEspera(id);
+        NAVES_RESGATE.remove(id);
+        DOBRA_RESGATE.remove(id);
+        PORTAL_RESGATE.remove(id);
+        DERIVA.put(id, 0);
+        Entity veiculo = p.getVehicle();
+        p.stopRiding();
+        if (veiculo instanceof NaveVoadora nv) nv.discard();
+        // Remove qualquer nave antiga que tenha sobrado perto do ponto de deriva
+        for (NaveVoadora antiga : espaco.getEntitiesByClass(NaveVoadora.class,
+                net.minecraft.util.math.Box.of(deriva, 16, 16, 16), Entity::isAlive)) {
+            if (!antiga.hasPassengers()) antiga.discard();
+        }
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 400, 0, false, false));
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                net.minecraft.entity.effect.StatusEffects.RESISTANCE, 400, 4, false, false));
+        p.teleport(espaco, deriva.x, deriva.y, deriva.z, p.getYaw(), 0f);
+        p.setVelocity(0, 0.04, 0);
+        p.velocityModified = true;
+        p.fallDistance = 0f;
     }
 
     /** Resgate visual com nave 3D: a nave voa até o jogador, o coloca dentro e salta em dobra para a Terra viva mais próxima! */
@@ -510,7 +527,7 @@ public final class Incursao {
             ativos.add(id);
             int t = DERIVA.getOrDefault(id, 0) + 20;
             DERIVA.put(id, t);
-            if (t == 60) {
+            if (t == 100) {
                 NaveVoadora nave = NaveVoadora.TIPO.create(espaco);
                 if (nave != null) {
                     Vec3d frente = p.getRotationVector().normalize();
@@ -519,7 +536,7 @@ public final class Incursao {
                     nave.setNoGravity(true);
                     espaco.spawnEntity(nave);
                     NAVES_RESGATE.put(id, nave.getUuid());
-                    p.sendMessage(Text.literal("§eVocê avista uma nave de resgate se aproximando no espaço!"), true);
+                    p.sendMessage(Text.literal("§e§lSINAL DETECTADO! §fUma nave de resgate está vindo te buscar!"), false);
                     p.playSound(SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.MASTER, 1.0f, 1.2f);
                 }
             }
