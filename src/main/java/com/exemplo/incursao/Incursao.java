@@ -387,15 +387,15 @@ public final class Incursao {
             p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.0f, 1.1f);
 
             if (!destruida) {
-                p.removeCommandTag(Viagem.NO_ESPACO);
+                p.getCommandTags().remove(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.CASA));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da sua Terra."), false);
             } else if (novaTerra) {
-                p.removeCommandTag(Viagem.NO_ESPACO);
+                p.getCommandTags().remove(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à Nova Terra."), false);
             } else if (outraSobrou) {
-                p.removeCommandTag(Viagem.NO_ESPACO);
+                p.getCommandTags().remove(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.outra(1f)));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da única Terra viva restante."), false);
             } else {
@@ -428,7 +428,7 @@ public final class Incursao {
                 continue;
             }
             itPortal.remove();
-            p.removeCommandTag(Viagem.NO_ESPACO);
+            p.getCommandTags().remove(Viagem.NO_ESPACO);
             if (!novaTerra) acharTerra(server);
             p.playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.MASTER, 1.4f, 0.6f);
             p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.1f, 1.1f);
