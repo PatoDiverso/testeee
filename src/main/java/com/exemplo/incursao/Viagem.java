@@ -299,6 +299,7 @@ final class Viagem {
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE, net.minecraft.sound.SoundCategory.MASTER, 1.5f, 0.45f);
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.MASTER, 1.2f, 0.5f);
         // Teleporta SEM nave para que o jogador fique à deriva e a nave de resgate 3D venha buscá-lo!
+        NaveVoadora.cancelarEspera(p.getUuid());
         p.stopRiding();
         double dx = centroPlaneta.x - destino.x;
         double dz = centroPlaneta.z - destino.z;

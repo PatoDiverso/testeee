@@ -81,6 +81,7 @@ public final class Incursao {
             int i = Missao.regiao(server, p.getBlockPos());
             if (alvos.contains(i)) {
                 Vec3d orb = Cosmos.orbita(Cosmos.outra((float) tempo / total, i, terras()));
+                NaveVoadora.cancelarEspera(p.getUuid());
                 p.stopRiding();
                 p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
                         net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
@@ -358,6 +359,7 @@ public final class Incursao {
                 NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
             } else {
                 // Sem Terra: fica à deriva no espaço SEM nave (ativa a nave de resgate 3D!)
+                NaveVoadora.cancelarEspera(p.getUuid());
                 p.stopRiding();
                 Vec3d deriva = Cosmos.CASA.pos().add(0, 420, 1000);
                 p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
@@ -482,7 +484,7 @@ public final class Incursao {
                 p.playSound(SoundEvents.ENTITY_WARDEN_SONIC_CHARGE, SoundCategory.MASTER, 1.0f, 1.15f);
                 continue;
             }
-            double vel = Math.min(dist, Math.max(0.9, dist * 0.08));
+            double vel = Math.min(dist, Math.max(0.45, dist * 0.035));
             Vec3d passo = delta.normalize().multiply(vel);
             float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
             nave.refreshPositionAndAngles(nave.getX() + passo.x, nave.getY() + passo.y, nave.getZ() + passo.z, yaw, 0f);
@@ -512,7 +514,7 @@ public final class Incursao {
                 NaveVoadora nave = NaveVoadora.TIPO.create(espaco);
                 if (nave != null) {
                     Vec3d frente = p.getRotationVector().normalize();
-                    Vec3d spawn = p.getPos().add(frente.multiply(55)).add(0, 14, 0);
+                    Vec3d spawn = p.getPos().add(frente.multiply(80)).add(0, 18, 0);
                     nave.refreshPositionAndAngles(spawn.x, spawn.y, spawn.z, p.getYaw() + 180f, 0f);
                     nave.setNoGravity(true);
                     espaco.spawnEntity(nave);

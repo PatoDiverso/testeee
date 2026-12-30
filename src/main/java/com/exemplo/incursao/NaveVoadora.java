@@ -65,6 +65,10 @@ public class NaveVoadora extends Entity {
         });
     }
 
+    static void cancelarEspera(UUID id) {
+        ESPERA.remove(id);
+    }
+
     static void esquecer() {
         ESPERA.clear();
         CONTROLES.clear();
