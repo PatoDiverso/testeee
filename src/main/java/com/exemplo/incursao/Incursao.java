@@ -81,14 +81,7 @@ public final class Incursao {
             int i = Missao.regiao(server, p.getBlockPos());
             if (alvos.contains(i)) {
                 Vec3d orb = Cosmos.orbita(Cosmos.outra((float) tempo / total, i, terras()));
-                NaveVoadora.cancelarEspera(p.getUuid());
-                p.stopRiding();
-                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                        net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
-                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                        net.minecraft.entity.effect.StatusEffects.RESISTANCE, 300, 4, false, false));
-                p.teleport(server.getWorld(Cosmos.ESPACO), orb.x, orb.y, orb.z, p.getYaw(), 0f);
-                p.fallDistance = 0f;
+                ejetarSemNave(server, p, orb);
             }
         }
     }
@@ -367,24 +360,29 @@ public final class Incursao {
         }
     }
 
-    /** Ejeção garantida SEM nave: cancela transferências pendentes, desmonta e remove naves próximas. */
-    private static void ejetarSemNave(MinecraftServer server, ServerPlayerEntity p, Vec3d deriva) {
-        ServerWorld espaco = server.getWorld(Cosmos.ESPACO);
-        if (espaco == null) return;
+    static boolean emResgate(UUID nave) {
+        return NAVES_RESGATE.containsValue(nave);
+    }
+
+    // Desmontar no espaço pode enfileirar um reembarque. Cancele só depois de desmontar.
+    static void iniciarDeriva(ServerPlayerEntity p, ServerWorld espaco) {
         UUID id = p.getUuid();
+        Entity veiculo = p.getVehicle();
+        p.stopRiding();
         NaveVoadora.cancelarEspera(id);
-        NAVES_RESGATE.remove(id);
+        if (veiculo instanceof NaveVoadora nv && !nv.hasPassengers()) nv.discard();
+        UUID anterior = NAVES_RESGATE.remove(id);
+        if (anterior != null && espaco.getEntity(anterior) instanceof NaveVoadora antiga
+                && !antiga.hasPassengers()) antiga.discard();
         DOBRA_RESGATE.remove(id);
         PORTAL_RESGATE.remove(id);
         DERIVA.put(id, 0);
-        Entity veiculo = p.getVehicle();
-        p.stopRiding();
-        if (veiculo instanceof NaveVoadora nv) nv.discard();
-        // Remove qualquer nave antiga que tenha sobrado perto do ponto de deriva
-        for (NaveVoadora antiga : espaco.getEntitiesByClass(NaveVoadora.class,
-                net.minecraft.util.math.Box.of(deriva, 16, 16, 16), Entity::isAlive)) {
-            if (!antiga.hasPassengers()) antiga.discard();
-        }
+    }
+
+    private static void ejetarSemNave(MinecraftServer server, ServerPlayerEntity p, Vec3d deriva) {
+        ServerWorld espaco = server.getWorld(Cosmos.ESPACO);
+        if (espaco == null) return;
+        iniciarDeriva(p, espaco);
         p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
                 net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 400, 0, false, false));
         p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
@@ -490,6 +488,7 @@ public final class Incursao {
             Entity e = espaco.getEntity(entry.getValue());
             if (p == null || !p.isAlive() || p.getWorld() != espaco || p.getVehicle() instanceof NaveVoadora
                     || !(e instanceof NaveVoadora nave) || !nave.isAlive()) {
+                if (e instanceof NaveVoadora abandonada && !abandonada.hasPassengers()) abandonada.discard();
                 itNave.remove();
                 continue;
             }
@@ -501,7 +500,10 @@ public final class Incursao {
                 itNave.remove();
                 DERIVA.remove(id);
                 p.stopRiding();
-                p.startRiding(nave, true);
+                if (!p.startRiding(nave, true)) {
+                    if (!nave.hasPassengers()) nave.discard();
+                    continue;
+                }
                 DOBRA_RESGATE.put(id, 40); // 2 s carregando o motor de dobra
                 p.sendMessage(Text.literal("§b§lRESGATE! §fVocê entrou na nave — acionando motor de dobra..."), true);
                 p.playSound(SoundEvents.ENTITY_WARDEN_SONIC_CHARGE, SoundCategory.MASTER, 1.0f, 1.15f);
@@ -522,32 +524,50 @@ public final class Incursao {
         }
 
         // 3) Detecta novos jogadores sozinhos no espaço sem nave (fora da Lua)
-        if (agora % 20 != 0) return;
-        java.util.Set<UUID> ativos = new java.util.HashSet<>();
+        if (espaco.getPlayers().isEmpty()) {
+            DERIVA.clear();
+            return;
+        }
         for (ServerPlayerEntity p : List.copyOf(espaco.getPlayers())) {
             UUID id = p.getUuid();
-            if (DOBRA_RESGATE.containsKey(id) || NAVES_RESGATE.containsKey(id) || PORTAL_RESGATE.containsKey(id)) continue;
+            if (DOBRA_RESGATE.containsKey(id) || NAVES_RESGATE.containsKey(id)
+                    || PORTAL_RESGATE.containsKey(id) || NaveVoadora.embarquePendente(id)) {
+                DERIVA.remove(id);
+                continue;
+            }
             boolean semNave = !(p.getVehicle() instanceof NaveVoadora);
             boolean foraDaLua = p.getX() < 150000;
-            if (!semNave || !foraDaLua || !p.isAlive() || p.isSpectator()) continue;
-            ativos.add(id);
-            int t = DERIVA.getOrDefault(id, 0) + 20;
+            if (!semNave || !foraDaLua || !p.isAlive() || p.isSpectator()) {
+                DERIVA.remove(id);
+                continue;
+            }
+            // Conte ticks individuais, sem depender da fase do relógio global do servidor.
+            int t = Math.min(100, DERIVA.getOrDefault(id, 0) + 1);
             DERIVA.put(id, t);
-            if (t == 100) {
+            if (t >= 100) {
                 NaveVoadora nave = NaveVoadora.TIPO.create(espaco);
-                if (nave != null) {
-                    Vec3d frente = p.getRotationVector().normalize();
-                    Vec3d spawn = p.getPos().add(frente.multiply(80)).add(0, 18, 0);
-                    nave.refreshPositionAndAngles(spawn.x, spawn.y, spawn.z, p.getYaw() + 180f, 0f);
-                    nave.setNoGravity(true);
-                    espaco.spawnEntity(nave);
-                    NAVES_RESGATE.put(id, nave.getUuid());
-                    p.sendMessage(Text.literal("§e§lSINAL DETECTADO! §fUma nave de resgate está vindo te buscar!"), false);
-                    p.playSound(SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.MASTER, 1.0f, 1.2f);
+                if (nave == null) {
+                    DERIVA.put(id, 80);
+                    continue;
                 }
+                Vec3d frente = p.getRotationVector().normalize();
+                Vec3d spawn = p.getPos().add(frente.multiply(48)).add(0, 6, 0);
+                nave.refreshPositionAndAngles(spawn.x, spawn.y, spawn.z, p.getYaw() + 180f, 0f);
+                nave.setNoGravity(true);
+                if (!espaco.spawnEntity(nave)) {
+                    DERIVA.put(id, 80); // tente de novo após um segundo
+                    continue;
+                }
+                DERIVA.remove(id);
+                NAVES_RESGATE.put(id, nave.getUuid());
+                p.sendMessage(Text.literal("§e§lSINAL DETECTADO! §fUma nave de resgate está vindo te buscar!"), false);
+                p.playSound(SoundEvents.BLOCK_BEACON_AMBIENT, SoundCategory.MASTER, 1.0f, 1.2f);
             }
         }
-        DERIVA.keySet().retainAll(ativos);
+        if (agora % 20 == 0) DERIVA.keySet().removeIf(id -> {
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            return p == null || p.getWorld() != espaco;
+        });
     }
 
     private static void enviarSync(MinecraftServer server, float valor) {

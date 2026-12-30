@@ -73,6 +73,10 @@ public class NaveVoadora extends Entity {
         });
     }
 
+    static boolean embarquePendente(UUID id) {
+        return ESPERA.containsKey(id);
+    }
+
     static void cancelarEspera(UUID id) {
         ESPERA.remove(id);
     }
@@ -299,11 +303,8 @@ public class NaveVoadora extends Entity {
         if (espaco != null)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
                 if (p.getX() >= SOLO_LUA) expandirLua(p);
-                // resgate: se o servidor caiu durante a transferência, ninguém fica preso caindo no vazio sem nave
-                else if (p.isAlive() && !p.isSpectator() && !(p.getVehicle() instanceof NaveVoadora)
-                        && !ESPERA.containsKey(p.getUuid())) {
-                    ESPERA.put(p.getUuid(), new Espera(espaco, 2, null));
-                }
+                // Sem transferência registrada, o resgate de Incursao cuida da deriva.
+                // Isso inclui a recuperação depois de uma queda do servidor.
             }
         if (espaco != null && s.getTicks() % 10 == 0)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
@@ -313,6 +314,7 @@ public class NaveVoadora extends Entity {
             }
         for (UUID id : List.copyOf(ESPERA.keySet())) {
             Espera e = ESPERA.get(id);
+            if (e == null) continue;
             if (e.ticks() > 0) {
                 ESPERA.put(id, new Espera(e.mundo(), e.ticks() - 1, e.nave()));
                 continue;
@@ -320,12 +322,13 @@ public class NaveVoadora extends Entity {
             ESPERA.remove(id);
             ServerPlayerEntity p = s.getPlayerManager().getPlayer(id);
             if (p == null || !p.isAlive() || p.getWorld() != e.mundo()) continue;
+            if (p.getVehicle() instanceof NaveVoadora) continue;
             NaveVoadora nave = e.nave();
             if (nave == null || nave.isRemoved()) {
                 nave = TIPO.create(e.mundo());
                 if (nave == null) continue;
                 nave.refreshPositionAndAngles(p.getX(), p.getY(), p.getZ(), p.getYaw(), 0);
-                e.mundo().spawnEntity(nave);
+                if (!e.mundo().spawnEntity(nave)) continue;
             }
             p.startRiding(nave, true);
         }
@@ -362,6 +365,8 @@ public class NaveVoadora extends Entity {
 
     @Override
     public ActionResult interact(PlayerEntity player, Hand hand) {
+        // A nave em aproximação é reservada para o jogador do pedido de socorro.
+        if (!getWorld().isClient && Incursao.emResgate(getUuid())) return ActionResult.FAIL;
         if (player.shouldCancelInteraction() || hasPassengers()) return ActionResult.PASS;
         if (!getWorld().isClient) player.startRiding(this);
         return ActionResult.success(getWorld().isClient);
