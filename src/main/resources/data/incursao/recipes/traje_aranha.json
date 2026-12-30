@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "RWR",
+    "BLB",
+    "B R"
+  ],
+  "key": {
+    "R": { "item": "minecraft:red_wool" },
+    "B": { "item": "minecraft:blue_wool" },
+    "W": { "item": "minecraft:cobweb" },
+    "L": { "item": "minecraft:leather_chestplate" }
+  },
+  "result": {
+    "item": "incursao:traje_aranha",
+    "count": 1
+  }
+}

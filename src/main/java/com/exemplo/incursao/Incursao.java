@@ -45,6 +45,7 @@ public final class Incursao {
     private static final java.util.Map<UUID, Integer> DERIVA = new java.util.HashMap<>(); // ticks à deriva no espaço sem nave
     private static final java.util.Map<UUID, UUID> NAVES_RESGATE = new java.util.HashMap<>(); // player -> nave 3D de resgate
     private static final java.util.Map<UUID, Integer> DOBRA_RESGATE = new java.util.HashMap<>(); // ticks até o salto de dobra
+    private static final java.util.Map<UUID, Integer> PORTAL_RESGATE = new java.util.HashMap<>(); // ticks diante do portal roxo -> Nova Terra
     private static boolean bombaUsada; // eles só têm uma bomba por incursão
     private static BlockState blocoOriginal;
     private static int bombaTempo, bombaTotal;
@@ -386,17 +387,53 @@ public final class Incursao {
             p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.0f, 1.1f);
 
             if (!destruida) {
+                p.removeCommandTag(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.CASA));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da sua Terra."), false);
             } else if (novaTerra) {
+                p.removeCommandTag(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à Nova Terra."), false);
             } else if (outraSobrou) {
+                p.removeCommandTag(Viagem.NO_ESPACO);
                 NaveVoadora.transferir(p, espaco, Cosmos.orbita(Cosmos.outra(1f)));
                 p.sendMessage(Text.literal("§a§lDOBRA CONCLUÍDA! §fVocê chegou à órbita da única Terra viva restante."), false);
             } else {
-                p.sendMessage(Text.literal("§eNão há nenhuma Terra viva por perto... §fA nave é sua! Procure a fenda de outro universo."), false);
+                // Colisão total: a nave leva primeiro ao PORTAL ROXO e depois atravessa para a nova Terra!
+                NaveVoadora.transferir(p, espaco, Cosmos.FENDA.add(0, 0, 900));
+                PORTAL_RESGATE.put(id, 60); // 3 s olhando o portal roxo antes de atravessar
+                p.sendMessage(Text.literal("§d§lPORTAL ENCONTRADO! §fA nave está entrando no portal roxo..."), false);
             }
+        }
+
+        // 1.5) Jogadores diante do portal roxo sendo levados para a Nova Terra
+        var itPortal = PORTAL_RESGATE.entrySet().iterator();
+        while (itPortal.hasNext()) {
+            var entry = itPortal.next();
+            UUID id = entry.getKey();
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            if (p == null || !p.isAlive() || p.getWorld() != espaco) {
+                itPortal.remove();
+                continue;
+            }
+            int resta = entry.getValue() - 1;
+            if (resta > 0) {
+                entry.setValue(resta);
+                if (resta % 4 == 0) {
+                    espaco.spawnParticles(net.minecraft.particle.ParticleTypes.REVERSE_PORTAL,
+                            p.getX(), p.getY() + 1.0, p.getZ(), 18, 2.5, 1.5, 2.5, 0.25);
+                    espaco.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                            p.getX(), p.getY() + 1.0, p.getZ(), 8, 1.8, 1.0, 1.8, 0.12);
+                }
+                continue;
+            }
+            itPortal.remove();
+            p.removeCommandTag(Viagem.NO_ESPACO);
+            if (!novaTerra) acharTerra(server);
+            p.playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.MASTER, 1.4f, 0.6f);
+            p.playSound(SoundEvents.ENTITY_PLAYER_LEVELUP, SoundCategory.MASTER, 1.1f, 1.1f);
+            NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
+            p.sendMessage(Text.literal("§a§lOUTRO UNIVERSO! §fA nave de resgate atravessou o portal até uma Terra viva."), false);
         }
 
         // 2) Atualiza naves 3D voando em direção a jogadores à deriva
@@ -444,7 +481,7 @@ public final class Incursao {
         java.util.Set<UUID> ativos = new java.util.HashSet<>();
         for (ServerPlayerEntity p : List.copyOf(espaco.getPlayers())) {
             UUID id = p.getUuid();
-            if (DOBRA_RESGATE.containsKey(id) || NAVES_RESGATE.containsKey(id)) continue;
+            if (DOBRA_RESGATE.containsKey(id) || NAVES_RESGATE.containsKey(id) || PORTAL_RESGATE.containsKey(id)) continue;
             boolean semNave = !(p.getVehicle() instanceof NaveVoadora);
             boolean foraDaLua = p.getX() < 150000;
             if (!semNave || !foraDaLua || !p.isAlive() || p.isSpectator()) continue;
@@ -650,36 +687,51 @@ public final class Incursao {
         quebrando = 1;
     }
 
-    /** 10 s de fendas se abrindo em volta de cada jogador, sem explosões de verdade (pesam no servidor). */
+    /** 10 s de fendas dramáticas, clarões, ondas de choque e tremores antes da Terra se partir. */
     private static void rachar(ServerWorld mundo, int t) {
         boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
         for (ServerPlayerEntity p : mundo.getPlayers()) {
             BlockPos c = RACHAS.computeIfAbsent(p.getUuid(), k -> p.getBlockPos());
             if (t % 2 == 0) {
-                for (int k = 0; k < 6; k++) {
-                    double r = 4 + t / 4.0, a = k * Math.PI / 3 + Math.sin(r * 0.35 + k) * 0.18;
+                for (int k = 0; k < 8; k++) {
+                    double r = 4 + t / 3.5, a = k * Math.PI / 4 + Math.sin(r * 0.35 + k) * 0.22;
                     int x = c.getX() + (int) (Math.cos(a) * r), z = c.getZ() + (int) (Math.sin(a) * r);
                     if (!mundo.isChunkLoaded(new BlockPos(x, c.getY(), z))) continue;
                     int topo = mundo.getTopY(Heightmap.Type.MOTION_BLOCKING, x, z);
-                    for (int lado = 0; destruir && lado <= t / 100; lado++)
-                        for (int dy = 1; dy <= 3 + t / 15; dy++) {
+                    for (int lado = 0; destruir && lado <= t / 80; lado++)
+                        for (int dy = 1; dy <= 4 + t / 12; dy++) {
                             BlockPos b = new BlockPos(x + lado, topo - dy, z);
                             if (mundo.getBlockState(b).getHardness(mundo, b) >= 0)
                                 mundo.setBlockState(b, Blocks.AIR.getDefaultState(), 18);
                         }
                     mundo.spawnParticles(new net.minecraft.particle.BlockStateParticleEffect(
-                            net.minecraft.particle.ParticleTypes.BLOCK, Blocks.DIRT.getDefaultState()),
-                            x, topo, z, 8, 0.5, 1, 0.5, 0.2);
-                    mundo.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA, x, topo - 2, z, 2, 0.3, 0.3, 0.3, 0);
+                            net.minecraft.particle.ParticleTypes.BLOCK, Blocks.MAGMA_BLOCK.getDefaultState()),
+                            x, topo, z, 10, 0.7, 1.4, 0.7, 0.28);
+                    mundo.spawnParticles(net.minecraft.particle.ParticleTypes.LAVA, x, topo - 1, z, 6, 0.5, 0.5, 0.5, 0.15);
+                    mundo.spawnParticles(net.minecraft.particle.ParticleTypes.CAMPFIRE_COSY_SMOKE, x, topo + 1, z, 3, 0.4, 0.8, 0.4, 0.04);
                 }
             }
-            if (t % 20 == 1) {
-                p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.5f, 0.5f);
-                p.playSound(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.MASTER, 1f, 0.5f);
+            if (t % 12 == 0) {
+                // Onda de choque luminosa crescendo no ar
+                mundo.spawnParticles(net.minecraft.particle.ParticleTypes.FLASH,
+                        p.getX(), p.getY() + 2.0, p.getZ(), 1, 2.0, 1.0, 2.0, 0);
+                mundo.spawnParticles(net.minecraft.particle.ParticleTypes.END_ROD,
+                        p.getX(), p.getY() + 1.5, p.getZ(), 24, 6.0, 1.2, 6.0, 0.25);
+            }
+            if (t % 15 == 1) {
+                p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.8f, 0.45f);
+                p.playSound(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, SoundCategory.MASTER, 1.3f, 0.45f);
+                p.playSound(SoundEvents.ENTITY_WARDEN_ROAR, SoundCategory.MASTER, 0.9f, 0.55f);
                 mundo.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION_EMITTER,
-                        p.getX(), p.getY() + 1, p.getZ(), 2, 10, 2, 10, 0);
-                p.addVelocity((mundo.random.nextFloat() - 0.5) * 0.3, 0.2, (mundo.random.nextFloat() - 0.5) * 0.3);
+                        p.getX(), p.getY() + 1.5, p.getZ(), 4, 12, 3, 12, 0);
+                p.addVelocity((mundo.random.nextFloat() - 0.5) * 0.55, 0.28, (mundo.random.nextFloat() - 0.5) * 0.55);
                 p.velocityModified = true;
+            }
+            if (t == 175) {
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.DARKNESS, 40, 0, false, false));
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.BLINDNESS, 25, 0, false, false));
             }
         }
     }
@@ -780,6 +832,10 @@ public final class Incursao {
         empurrando = false;
         quebrando = 0;
         RACHAS.clear();
+        DERIVA.clear();
+        NAVES_RESGATE.clear();
+        DOBRA_RESGATE.clear();
+        PORTAL_RESGATE.clear();
         bombaTempo = bombaTotal = 0;
         barraBomba.clearPlayers();
         ServerWorld mundo = server.getOverworld();

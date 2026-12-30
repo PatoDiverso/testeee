@@ -281,7 +281,7 @@ final class Viagem {
         exilarPerto(p, Cosmos.CASA.pos(), "§4§lA TERRA SE PARTIU", "§7Você foi lançado entre os destroços em órbita.");
     }
 
-    /** Ejeção dramática para a órbita logo ao lado do planeta destruído (~1,1 km, nunca 100 km). */
+    /** Ejeção dramática para a órbita logo ao lado do planeta destruído, SEM nave (ativa o sistema de resgate 3D). */
     static void exilarPerto(ServerPlayerEntity p, net.minecraft.util.math.Vec3d centroPlaneta,
                             String titulo, String subtitulo) {
         ServerWorld e = p.server.getWorld(ESPACO);
@@ -289,20 +289,24 @@ final class Viagem {
         e.getChunk(BlockPos.ofFloored(destino));
         p.addCommandTag(NO_ESPACO);
         p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                net.minecraft.entity.effect.StatusEffects.RESISTANCE, 240, 4, false, false));
+                net.minecraft.entity.effect.StatusEffects.RESISTANCE, 300, 4, false, false));
         p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                net.minecraft.entity.effect.StatusEffects.DARKNESS, 45, 0, false, false));
+                net.minecraft.entity.effect.StatusEffects.DARKNESS, 60, 0, false, false));
+        p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
         p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal(titulo)));
         p.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.SubtitleS2CPacket(Text.literal(subtitulo)));
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE, net.minecraft.sound.SoundCategory.MASTER, 1.5f, 0.45f);
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.MASTER, 1.2f, 0.5f);
-        NaveVoadora.transferir(p, e, destino);
-        // Vira o jogador para encarar o planeta explodindo bem à sua frente
+        // Teleporta SEM nave para que o jogador fique à deriva e a nave de resgate 3D venha buscá-lo!
+        p.stopRiding();
         double dx = centroPlaneta.x - destino.x;
         double dz = centroPlaneta.z - destino.z;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        p.setYaw(yaw);
-        p.setPitch(18f);
-        p.sendMessage(Text.literal("§8Só restam a nave e os destroços."), false);
+        p.teleport(e, destino.x, destino.y, destino.z, yaw, 18f);
+        p.setVelocity(0, 0.05, 0);
+        p.velocityModified = true;
+        p.fallDistance = 0f;
+        p.sendMessage(Text.literal("§8Você foi lançado no vácuo... Aguarde uma nave de resgate."), false);
     }
 }

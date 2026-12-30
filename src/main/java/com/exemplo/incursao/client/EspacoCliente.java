@@ -128,7 +128,10 @@ final class EspacoCliente {
         if (choque >= 0 && choque < Colisao.QUEBRA)
             for (Vec3d pos : inimigas) todos.add(new Cosmos.Corpo("", pos, 300, 1));
         Feixe.encolher(todos);
-        if (IncursaoClient.sobrou) todos.add(Cosmos.outra(1));
+        if (IncursaoClient.sobrou) {
+            todos.add(Cosmos.outra(1));
+            todos.add(Cosmos.luaOutra(1, ctx.world().getTime() + tick));
+        }
         if (vitoria >= 0 || choque >= Colisao.QUEBRA) todos.removeIf(c -> c.nome().equals("Lua deles"));
         if (choque >= Colisao.QUEBRA || IncursaoClient.semTerra) todos.removeIf(c -> c.nome().equals("Lua"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
@@ -158,7 +161,7 @@ final class EspacoCliente {
                 cubo(b, m, new Vector3f(o).add((q.nextFloat() - 0.5f) * lado, (q.nextFloat() - 0.5f) * lado,
                         (q.nextFloat() - 0.5f) * lado), lado * 0.35f, 3, q.nextInt(999));
         }
-        if (IncursaoClient.semTerra) { // a fenda para outro universo
+        if (IncursaoClient.semTerra && !IncursaoClient.sobrou) { // a fenda para outro universo (só quando não sobrou nenhuma Terra)
             Vec3d rel = Cosmos.FENDA.subtract(cam);
             float k = (float) Math.min(1, 90 / rel.length());
             Vector3f o = new Vector3f((float) rel.x, (float) rel.y, (float) rel.z).mul(k);
@@ -219,8 +222,10 @@ final class EspacoCliente {
                     for (Vec3d pos : inimigas) estilhacar(b, m, cam, pos, Cosmos.CASA.pos(), k, t, 1, opac);
                     // a sua Lua se parte junto com a sua Terra na colisão
                     luaEmPedacos(b, m, Cosmos.lua(ctx.world().getTime() + tick - t).pos().subtract(cam), t, opac);
-                    // a Lua deles se parte junto, onde estava no instante do impacto
-                    if (!Feixe.morta(0)) luaEmPedacos(b, m, Cosmos.luaOutra(1, ctx.world().getTime() + tick - t).pos().subtract(cam), t, opac);
+                    // cada Lua inimiga ainda inteira se parte junto com a própria Terra
+                    for (int i = 0; i < IncursaoClient.terras - 1; i++)
+                        if (!Feixe.morta(i))
+                            luaEmPedacos(b, m, Cosmos.luaOutra(1, ctx.world().getTime() + tick - t, i, IncursaoClient.terras).pos().subtract(cam), t, opac);
                 }
                 Colisao.explosao(b, m, o, 330 * k, t);
             } else if (choque > 40) { // raios entre as Terras e o contato começando a queimar
@@ -245,9 +250,11 @@ final class EspacoCliente {
                 Colisao.estilhacos(b, m, o, 300 * k, vitoria + tick, 1, new Vector3f(0, 1, 0), Colisao.some(vitoria + tick, 600));
                 Colisao.explosao(b, m, o, 330 * k, vitoria + tick);
             }
-            // a Lua deles vai junto
-            if (!Feixe.morta(0)) luaEmPedacos(b, m, Cosmos.luaOutra(Colisao.ondeExplodiu, ctx.world().getTime() + tick - (vitoria + tick)).pos().subtract(cam),
-                    vitoria + tick, Colisao.some(vitoria + tick, 600));
+            // todas as Luas inimigas ainda inteiras vão junto
+            for (int i = 0; i < quantas; i++)
+                if (!Feixe.morta(i))
+                    luaEmPedacos(b, m, Cosmos.luaOutra(Colisao.ondeExplodiu, ctx.world().getTime() + tick - (vitoria + tick), i, IncursaoClient.terras).pos().subtract(cam),
+                            vitoria + tick, Colisao.some(vitoria + tick, 600));
         }
         terminar(tess);
     }
@@ -600,13 +607,24 @@ final class EspacoCliente {
         }
         g.drawCenteredTextWithShadow(mc.textRenderer, "Espaço: subir  C: descer  Ctrl: turbo  V: dobra", w / 2, h - 76, 0xFFAAB0B8);
 
+        desenharStatusMultiverso(g, mc, w, h, n, delta);
+
         Camera cam = mc.gameRenderer.getCamera();
         double f = h / 2.0 / Math.tan(Math.toRadians(mc.options.getFov().getValue()) / 2);
         float prog = IncursaoClient.progresso;
         List<Cosmos.Corpo> marcas = new ArrayList<>(List.of(Cosmos.corpos(prog, mc.world.getTime() + delta, IncursaoClient.terras)));
         Feixe.encolher(marcas);
-        if (IncursaoClient.semTerra) marcas.add(new Cosmos.Corpo("Outro universo", Cosmos.FENDA, 150, 4));
-        if (Colisao.choque >= Colisao.QUEBRA) marcas.removeIf(c -> c.tipo() == 0);
+        if (IncursaoClient.semTerra) {
+            marcas.removeIf(c -> c.tipo() == 0 || c.nome().equals("Lua"));
+        }
+        if (IncursaoClient.sobrou) {
+            marcas.add(Cosmos.outra(1));
+            marcas.add(Cosmos.luaOutra(1, mc.world.getTime() + delta));
+        }
+        if (IncursaoClient.semTerra && !IncursaoClient.sobrou) {
+            marcas.add(new Cosmos.Corpo("Outro universo", Cosmos.FENDA, 150, 4));
+        }
+        if (Colisao.choque >= Colisao.QUEBRA) marcas.removeIf(c -> c.tipo() == 0 || c.nome().equals("Lua"));
         for (Cosmos.Corpo c : marcas) {
             Vec3d rel = c.pos().subtract(cam.getPos());
             Vector3f p = new Quaternionf(cam.getRotation()).conjugate()
@@ -634,5 +652,107 @@ final class EspacoCliente {
                     String.format("Distância entre as Terras: %.1f km", Math.max(0, entre) / 1000),
                     w / 2, 34, prog > 0.8f ? 0xFFFF5A4A : 0xFFFFC07A);
         }
+    }
+
+    /** Painel tático da nave no espaço: status das Terras, distância ao portal roxo e radar giratório. */
+    private static void desenharStatusMultiverso(DrawContext g, MinecraftClient mc, int w, int h, NaveVoadora n, float delta) {
+        if (mc.world == null) return;
+        float prog = IncursaoClient.progresso;
+        int totalTerras = (prog >= 0 || IncursaoClient.sobrou) ? Math.max(2, IncursaoClient.terras) : 1;
+        boolean suaViva = !IncursaoClient.semTerra && Colisao.choque < Colisao.QUEBRA;
+        int vivas = suaViva ? 1 : 0;
+        if (IncursaoClient.sobrou) vivas = Math.max(vivas, 1);
+        else if (prog >= 0) {
+            for (int i = 0; i < totalTerras - 1; i++)
+                if (!Feixe.morta(i) && Feixe.caiu(i, 0) < 0) vivas++;
+        }
+
+        // 1) Painel de status do Multiverso (canto superior esquerdo)
+        int linhas = (prog >= 0 ? totalTerras : (IncursaoClient.sobrou ? 2 : 1))
+                + (IncursaoClient.semTerra && !IncursaoClient.sobrou ? 1 : 0);
+        int pw = 148, ph = 20 + linhas * 11;
+        int px = 8, py = 8;
+        g.fill(px, py, px + pw, py + ph, 0xB007101A);
+        g.drawBorder(px, py, pw, ph, 0xFF2E6B8A);
+        g.drawTextWithShadow(mc.textRenderer, "§bMULTIVERSO §7(" + vivas + "/" + totalTerras + " vivas)",
+                px + 6, py + 5, 0xFFFFFFFF);
+        int ly = py + 17;
+        // Linha da Sua Terra
+        g.fill(px + 6, ly + 2, px + 11, ly + 7, suaViva ? 0xFF3FA0FF : 0xFF4A4A52);
+        g.drawTextWithShadow(mc.textRenderer, suaViva ? "Sua Terra §aVIVA" : "§8Sua Terra DESTRUÍDA",
+                px + 15, ly, suaViva ? 0xFFBCE6FF : 0xFF777780);
+        ly += 11;
+        // Linhas das Terras inimigas
+        if (prog >= 0) {
+            for (int i = 0; i < totalTerras - 1; i++) {
+                boolean morta = Feixe.morta(i) || Feixe.caiu(i, 0) >= 0;
+                String nome = i == 0 ? "Outra Terra" : "Terra " + (i + 2);
+                g.fill(px + 6, ly + 2, px + 11, ly + 7, morta ? 0xFF4A4A52 : 0xFFFF4A3A);
+                g.drawTextWithShadow(mc.textRenderer,
+                        morta ? "§8" + nome + " CAÍDA" : nome + " §cHOSTIL",
+                        px + 15, ly, morta ? 0xFF777780 : 0xFFFFB0A8);
+                ly += 11;
+            }
+        } else if (IncursaoClient.sobrou) {
+            g.fill(px + 6, ly + 2, px + 11, ly + 7, 0xFFFF7A40);
+            g.drawTextWithShadow(mc.textRenderer, "Outra Terra §eVIVA", px + 15, ly, 0xFFFFD0B0);
+            ly += 11;
+        }
+        // Distância até o Portal Roxo (quando sem nenhuma Terra viva)
+        if (IncursaoClient.semTerra && !IncursaoClient.sobrou) {
+            double distPortal = n.getPos().distanceTo(Cosmos.FENDA) / 1000.0;
+            g.fill(px + 6, ly + 2, px + 11, ly + 7, 0xFFB040FF);
+            g.drawTextWithShadow(mc.textRenderer, String.format("Portal Roxo §d%.1f km", distPortal),
+                    px + 15, ly, 0xFFE0A8FF);
+        }
+
+        // 2) Radar espacial giratório (canto superior direito)
+        int rRaio = 32;
+        int rcx = w - rRaio - 10;
+        int rcy = rRaio + 10;
+        g.fill(rcx - rRaio, rcy - rRaio, rcx + rRaio, rcy + rRaio, 0xB007101A);
+        g.drawBorder(rcx - rRaio, rcy - rRaio, rRaio * 2, rRaio * 2, 0xFF2E6B8A);
+        // Cruz central e anel de alcance
+        g.fill(rcx - rRaio + 2, rcy, rcx + rRaio - 2, rcy + 1, 0x40306070);
+        g.fill(rcx, rcy - rRaio + 2, rcx + 1, rcy + rRaio - 2, 0x40306070);
+        double alcance = prog >= 0 ? 18000.0 : 9000.0;
+        double radYaw = Math.toRadians(mc.gameRenderer.getCamera().getYaw());
+        double cosY = Math.cos(radYaw), sinY = Math.sin(radYaw);
+
+        List<Cosmos.Corpo> alvos = TODOS_CACHE;
+        alvos.clear();
+        alvos.addAll(List.of(Cosmos.corpos(prog, mc.world.getTime() + delta, IncursaoClient.terras)));
+        Feixe.encolher(alvos);
+        if (IncursaoClient.semTerra) alvos.removeIf(c -> c.tipo() == 0 || c.nome().equals("Lua"));
+        if (IncursaoClient.sobrou) {
+            alvos.add(Cosmos.outra(1));
+            alvos.add(Cosmos.luaOutra(1, mc.world.getTime() + delta));
+        }
+        if (IncursaoClient.semTerra && !IncursaoClient.sobrou)
+            alvos.add(new Cosmos.Corpo("Portal", Cosmos.FENDA, 150, 4));
+
+        Vec3d np = n.getPos();
+        for (Cosmos.Corpo c : alvos) {
+            if (c.tipo() == 3) continue; // ignora asteroides para manter o radar limpo
+            double dx = c.pos().x - np.x;
+            double dz = c.pos().z - np.z;
+            // Rotaciona relativo à direção da câmera/nave
+            double rx = (-dx * cosY - dz * sinY) / alcance * (rRaio - 4);
+            double ry = (dx * sinY - dz * cosY) / alcance * (rRaio - 4);
+            double len = Math.hypot(rx, ry);
+            if (len > rRaio - 4) {
+                rx = rx / len * (rRaio - 4);
+                ry = ry / len * (rRaio - 4);
+            }
+            int bx = (int) Math.round(rcx + rx);
+            int by = (int) Math.round(rcy - ry);
+            int cor = c.tipo() == 0 ? 0xFF3FA0FF : c.tipo() == 1 ? 0xFFFF4A3A
+                    : c.tipo() == 4 ? 0xFFC048FF : 0xFFD0D8E0;
+            int tam = c.tipo() == 2 ? 1 : 2;
+            g.fill(bx - tam, by - tam, bx + tam, by + tam, cor);
+        }
+        // Marcador da própria nave no centro
+        g.fill(rcx - 1, rcy - 2, rcx + 2, rcy + 2, 0xFFFFFFFF);
+        g.drawCenteredTextWithShadow(mc.textRenderer, "§7RADAR", rcx, rcy + rRaio + 3, 0xFF88A8B8);
     }
 }

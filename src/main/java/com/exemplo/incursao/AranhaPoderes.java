@@ -1,6 +1,5 @@
 package com.exemplo.incursao;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -53,10 +52,18 @@ import java.util.UUID;
  */
 public final class AranhaPoderes extends PersistentState {
     public static final Identifier SYNC = new Identifier("incursao", "aranha_sync");
+    public static final Identifier DUPLO_PULO = new Identifier("incursao", "aranha_duplo_pulo");
     private static final String STATE_KEY = "incursao_aranha_poderes";
     private static final DustParticleEffect VERDE_RAD = new DustParticleEffect(new Vector3f(0.2f, 1.0f, 0.25f), 1.4f);
     private static final DustParticleEffect VERMELHO = new DustParticleEffect(new Vector3f(1.0f, 0.15f, 0.15f), 1.4f);
     private static final Map<UUID, Integer> SENTIDO_CD = new HashMap<>();
+
+    public static final Item TRAJE_ARANHA = new dev.emi.trinkets.api.TrinketItem(new Item.Settings().maxCount(1));
+
+    public static boolean trajeEquipado(PlayerEntity p) {
+        return dev.emi.trinkets.api.TrinketsApi.getTrinketComponent(p)
+                .map(c -> c.isEquipped(TRAJE_ARANHA)).orElse(false);
+    }
 
     public static final Item ARANHA_RADIOATIVA = new Item(new Item.Settings().maxCount(1)) {
         @Override
@@ -145,7 +152,26 @@ public final class AranhaPoderes extends PersistentState {
 
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "aranha_radioativa"), ARANHA_RADIOATIVA);
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> g.add(ARANHA_RADIOATIVA));
+        Registry.register(Registries.ITEM, new Identifier("incursao", "traje_aranha"), TRAJE_ARANHA);
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
+            g.add(ARANHA_RADIOATIVA);
+            g.add(TRAJE_ARANHA);
+        });
+
+        // Duplo pulo acrobático com cambalhota: sincroniza VFX e som para os outros jogadores!
+        ServerPlayNetworking.registerGlobalReceiver(DUPLO_PULO, (server, p, handler, buf, sender) -> server.execute(() -> {
+            if (!p.isAlive() || p.isSpectator() || !temPoder(server, p.getUuid())) return;
+            p.fallDistance = 0f;
+            ServerWorld w = p.getServerWorld();
+            w.spawnParticles(ParticleTypes.CLOUD, p.getX(), p.getY() + 0.2, p.getZ(), 12, 0.35, 0.08, 0.35, 0.05);
+            w.spawnParticles(ParticleTypes.END_ROD, p.getX(), p.getY() + 0.3, p.getZ(), 6, 0.25, 0.1, 0.25, 0.04);
+            w.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_ENDER_DRAGON_FLAP, SoundCategory.PLAYERS, 0.45f, 1.45f);
+            for (ServerPlayerEntity obs : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(w)) {
+                PacketByteBuf out = PacketByteBufs.create();
+                out.writeUuid(p.getUuid());
+                ServerPlayNetworking.send(obs, DUPLO_PULO, out);
+            }
+        }));
 
         // Sincroniza ao entrar no servidor
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->

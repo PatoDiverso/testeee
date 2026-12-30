@@ -1,1 +1,1 @@
-{"entities": ["player"], "slots": ["hand/glove"]}
+{"entities": ["player"], "slots": ["hand/glove", "chest/back"]}

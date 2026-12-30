@@ -40,8 +40,8 @@ public final class Teia {
     private static final Item LANCADOR = new Item(new Item.Settings().maxCount(1)); // peça: só funciona na luva
     private static final Item LUVA = new Item(new Item.Settings().maxCount(1));
     public static final Item LUVA_TEIA = new TrinketItem(new Item.Settings().maxCount(1));
-    // ordem: 0 balanço, 1 prender, 2 puxar inimigo, 3 explosão de teia, 4 chute de teia. Recarga em segundos.
-    private static final int[] RECARGA = {1, 4, 4, 20, 8};
+    // ordem: 0 balanço, 1 prender, 2 puxar inimigo, 3 explosão de teia, 4 chute de teia, 5 teia de impacto. Recarga em segundos.
+    private static final int[] RECARGA = {1, 4, 4, 20, 8, 6};
     private static final int CARGA_MAX = 60;
     private static final Map<UUID, Estado> ESTADOS = new HashMap<>();
 
@@ -135,7 +135,18 @@ public final class Teia {
         }
         linha(p, m.getPos().add(0, m.getHeight() / 2, 0));
         if (e.poder == 1) prender(p, m, forca);
-        else {
+        else if (e.poder == 5) {
+            // Teia de Impacto: disparo rápido com empurrão forte, cegueira breve e lentidão pesada
+            if (m instanceof Monster || Pvp.alvo(p, m))
+                m.damage(p.getDamageSources().playerAttack(p), Pvp.dano(m, 10 * forca));
+            m.takeKnockback(2.4 * forca, p.getX() - m.getX(), p.getZ() - m.getZ());
+            m.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, (int) (80 * forca), 4), p);
+            m.addStatusEffect(new StatusEffectInstance(StatusEffects.BLINDNESS, 45, 0), p);
+            p.getServerWorld().spawnParticles(ParticleTypes.ITEM_SNOWBALL, m.getX(), m.getY() + 1, m.getZ(), 45, 0.5, 0.7, 0.5, 0.08);
+            p.getServerWorld().spawnParticles(ParticleTypes.CLOUD, m.getX(), m.getY() + 1, m.getZ(), 18, 0.4, 0.5, 0.4, 0.06);
+            p.getServerWorld().playSound(null, m.getBlockPos(), SoundEvents.ENTITY_GENERIC_EXPLODE,
+                    SoundCategory.PLAYERS, 0.65f, 1.7f);
+        } else {
             // o dano vem ANTES do movimento: o empurrão dele anulava o puxão
             if (e.poder == 2 && (m instanceof Monster || Pvp.alvo(p, m))) m.damage(p.getDamageSources().playerAttack(p), Pvp.dano(m, 6 * forca)); // bicho manso não se fere
             e.alvo = m;

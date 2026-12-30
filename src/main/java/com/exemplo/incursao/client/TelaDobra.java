@@ -13,10 +13,15 @@ final class TelaDobra extends Screen {
     protected void init() {
         int linha = 0;
         for (int i = 0; i <= Cosmos.CORPOS.length; i++) {
-            if (i == 1 && (IncursaoClient.progresso < 0 || Feixe.morta(0))) continue;
-            if (i == 0 && IncursaoClient.semTerra || i == 3 && !IncursaoClient.semTerra) continue;
+            boolean temOutra = IncursaoClient.sobrou || (IncursaoClient.progresso >= 0 && !Feixe.morta(0));
+            if (i == 1 && !temOutra) continue;
+            if (i == 0 && IncursaoClient.semTerra) continue;
+            if (i == 2 && IncursaoClient.semTerra && !IncursaoClient.sobrou) continue;
+            if (i == 3 && (!IncursaoClient.semTerra || IncursaoClient.sobrou)) continue;
             int destino = i;
-            String nome = i == 3 ? "Sinal de outro universo" : Cosmos.CORPOS[i].nome();
+            String nome = i == 3 ? "Sinal de outro universo"
+                    : (i == 2 && IncursaoClient.semTerra && IncursaoClient.sobrou) ? "Lua deles"
+                    : Cosmos.CORPOS[i].nome();
             addDrawableChild(ButtonWidget.builder(Text.literal(nome), botao -> {
                 Salto.iniciar(destino);
                 close();

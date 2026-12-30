@@ -335,9 +335,14 @@ public class NaveVoadora extends Entity {
                 transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.outra(Incursao.progressoOutra(), i, Incursao.terras())));
             return;
         }
-        if (destino < 0 || destino >= Cosmos.CORPOS.length || p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
+        if (destino < 0 || destino >= Cosmos.CORPOS.length) return;
+        if (p.getCommandTags().contains(Viagem.NO_ESPACO) && !Incursao.moraNaOutra()) return;
         if (destino == 1 && !Incursao.moraNaOutra() && (!Missao.aberta() || Incursao.destruida(0))) {
             p.sendMessage(Text.literal("§7Sem incursão, não há rota até a outra Terra."), true);
+            return;
+        }
+        if (destino == 2 && Incursao.moraNaOutra()) {
+            transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.luaOutra(1f, p.getWorld().getTime())));
             return;
         }
         transferir(p, p.getServerWorld(), Cosmos.orbita(destino == 1 ? Cosmos.outra(Incursao.progressoOutra()) : destino == 2 ? Cosmos.lua(p.getWorld().getTime()) : Cosmos.CASA));

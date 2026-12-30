@@ -16,6 +16,7 @@ import java.util.Random;
 /** Animação do motor de dobra: as estrelas esticam, um clarão, e você chegou. */
 final class Salto {
     private static final int PULO = 30, FIM = 60;
+    private static final Random RNG = new Random();
     private static int t = -1, destino;
 
     static void iniciar(int para) {
@@ -58,7 +59,8 @@ final class Salto {
         float forca = Math.max(0, k < PULO ? k / PULO : 1 - (k - PULO) / (FIM - PULO));
         int w = g.getScaledWindowWidth(), h = g.getScaledWindowHeight();
         float raio = (float) Math.hypot(w, h) / 2;
-        Random r = new Random(5);
+        RNG.setSeed(5);
+        Random r = RNG;
         for (int i = 0; i < 140; i++) {
             float ang = r.nextFloat() * 360, fase = (r.nextFloat() + k * (0.02f + 0.04f * forca)) % 1f;
             int de = (int) (20 + fase * raio), comp = (int) (4 + forca * forca * fase * raio * 0.8f);

@@ -27,28 +27,36 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-final class TeiaCliente {
+public final class TeiaCliente {
     // a ordem precisa ser a mesma de Teia
-    static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia"};
-    private static final int[] recargas = new int[5];
+    static final String[] NOMES = {"Balanço", "Prender", "Puxar Inimigo", "Explosão de Teia", "Chute de Teia", "Teia de Impacto"};
+    private static final int[] recargas = new int[6];
     private static int poder, carga;
     private static Vec3d ancora;
     private static double corda;
     private static int tempo;
-    private static boolean antes;
+    private static boolean antes, puloAntes, usouDuploPulo;
     private static final Map<UUID, Vec3d> BALANCOS_OUTROS = new HashMap<>();
+    private static final Map<UUID, Integer> CAMBALHOTA = new HashMap<>();
+    private static final int DURACAO_FLIP = 14;
     private static boolean temPoderAranha;
+
+    /** Progresso de 0..1 da cambalhota acrobática; -1 se não estiver girando. */
+    public static float progressoCambalhota(UUID uuid) {
+        Integer t = CAMBALHOTA.get(uuid);
+        return t == null ? -1f : 1f - (t / (float) DURACAO_FLIP);
+    }
 
     static void registrar() {
         ClientTickEvents.END_CLIENT_TICK.register(TeiaCliente::tick);
         WorldRenderEvents.AFTER_ENTITIES.register(TeiaCliente::desenharTeia);
         ClientPlayNetworking.registerGlobalReceiver(Teia.ESTADO, (client, handler, buf, sender) -> {
-            int[] v = new int[7];
-            for (int i = 0; i < v.length; i++) v[i] = buf.readInt();
+            int[] v = new int[8];
+            for (int i = 0; i < v.length && buf.readableBytes() >= 4; i++) v[i] = buf.readInt();
             client.execute(() -> {
                 poder = v[0];
                 carga = v[1];
-                System.arraycopy(v, 2, recargas, 0, 5);
+                System.arraycopy(v, 2, recargas, 0, Math.min(6, v.length - 2));
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(Teia.BALANCO_SYNC, (client, handler, buf, sender) -> {
@@ -64,9 +72,14 @@ final class TeiaCliente {
             boolean tem = buf.readBoolean();
             client.execute(() -> temPoderAranha = tem);
         });
+        ClientPlayNetworking.registerGlobalReceiver(com.exemplo.incursao.AranhaPoderes.DUPLO_PULO, (client, handler, buf, sender) -> {
+            UUID dono = buf.readUuid();
+            client.execute(() -> CAMBALHOTA.put(dono, DURACAO_FLIP));
+        });
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT
                 .register((handler, client) -> {
                     BALANCOS_OUTROS.clear();
+                    CAMBALHOTA.clear();
                     temPoderAranha = false;
                 });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
@@ -75,6 +88,11 @@ final class TeiaCliente {
             if (modelo instanceof PlayerEntityModel<?> corpo && entidade instanceof AbstractClientPlayerEntity p)
                 LuvaModelo.desenhar(corpo, p, p.getMainArm() == Arm.RIGHT, matrizes, consumidores, luz);
         });
+        TrinketRendererRegistry.registerRenderer(com.exemplo.incursao.AranhaPoderes.TRAJE_ARANHA,
+                (stack, slot, modelo, matrizes, consumidores, luz, entidade, a, b, c, d, e, f) -> {
+                    if (modelo instanceof PlayerEntityModel<?> corpo && entidade instanceof AbstractClientPlayerEntity p)
+                        AranhaTrajeModelo.desenhar(corpo, p, matrizes, consumidores, luz);
+                });
     }
 
     static void trocar(MinecraftClient client) {
@@ -94,6 +112,30 @@ final class TeiaCliente {
         }
         boolean pode = client.currentScreen == null && p.getMainHandStack().isEmpty() && p.isAlive()
                 && !p.isSpectator() && Teia.equipado(p);
+
+        // Atualiza timer das cambalhotas ativas
+        if (!client.isPaused() && !CAMBALHOTA.isEmpty()) {
+            CAMBALHOTA.replaceAll((u, t) -> t - 1);
+            CAMBALHOTA.values().removeIf(t -> t <= 0);
+        }
+
+        // Duplo pulo acrobático com cambalhota no ar (poderes biológicos do Homem-Aranha)
+        boolean puloApertado = client.options.jumpKey.isPressed();
+        boolean puloClicou = puloApertado && !puloAntes;
+        puloAntes = puloApertado;
+        if (p.isOnGround() || p.isTouchingWater() || p.horizontalCollision) {
+            usouDuploPulo = false;
+        } else if (temPoderAranha && puloClicou && !usouDuploPulo && client.currentScreen == null
+                && !p.hasVehicle() && !p.getAbilities().flying && !p.isFallFlying() && ancora == null) {
+            usouDuploPulo = true;
+            Vec3d vel = p.getVelocity();
+            Vec3d frente = Vec3d.fromPolar(0, p.getYaw()).multiply(0.42);
+            p.setVelocity(vel.x * 0.7 + frente.x, Math.max(0.72, vel.y + 0.58), vel.z * 0.7 + frente.z);
+            p.fallDistance = 0f;
+            CAMBALHOTA.put(p.getUuid(), DURACAO_FLIP);
+            p.playSound(SoundEvents.ENTITY_BAT_TAKEOFF, 0.8f, 1.35f);
+            ClientPlayNetworking.send(com.exemplo.incursao.AranhaPoderes.DUPLO_PULO, PacketByteBufs.create());
+        }
 
         // Escalar paredes: só para quem adquiriu os poderes biológicos do Homem-Aranha (Aranha Radioativa)
         if (temPoderAranha && p.isAlive() && !p.isSpectator() && !p.hasVehicle()
@@ -217,7 +259,8 @@ final class TeiaCliente {
     }
 
     private static final ItemStack[] ICONES = {new ItemStack(Items.STRING), new ItemStack(Items.COBWEB),
-            new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS)};
+            new ItemStack(Items.FISHING_ROD), new ItemStack(Items.SPIDER_EYE), new ItemStack(Items.LEATHER_BOOTS),
+            new ItemStack(Items.SNOWBALL)};
 
     private static void barra(DrawContext g) {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -225,10 +268,14 @@ final class TeiaCliente {
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !Teia.equipado(client.player)) return;
         ItemStack[] icones = ICONES;
-        int meio = TelaMachado.hudX(g), y = TelaMachado.hudY(g);
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.teia, poder) + 1) + "/5] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
-        for (int i = 0; i < 5; i++) {
-            int x = meio - 59 + i * 24, k = OrdemAtaques.teia[i];
+        int largura = 6 * 24 - 2;
+        int meio = g.getScaledWindowWidth() - largura / 2 - 6;
+        int y = TelaMachado.hudY(g);
+        int x0 = meio - largura / 2;
+        g.drawCenteredTextWithShadow(client.textRenderer,
+                "[" + (OrdemAtaques.posicao(OrdemAtaques.teia, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
+        for (int i = 0; i < 6; i++) {
+            int x = x0 + i * 24, k = OrdemAtaques.teia[i];
             g.fill(x, y, x + 22, y + 22, 0xB0200000);
             g.drawBorder(x, y, 22, 22, k == poder ? 0xFFFF6060 : 0xFF603030);
             g.drawItem(icones[k], x + 3, y + 3);
@@ -240,7 +287,7 @@ final class TeiaCliente {
                 g.getMatrices().pop();
             }
         }
-        g.fill(meio - 59, y + 24, meio + 59, y + 28, 0xB0000000); // carga do shift
-        g.fill(meio - 59, y + 24, meio - 59 + 118 * carga / 100, y + 28, 0xFFFFFFFF);
+        g.fill(x0, y + 24, x0 + largura, y + 28, 0xB0000000); // carga do shift
+        g.fill(x0, y + 24, x0 + largura * carga / 100, y + 28, 0xFFFFFFFF);
     }
 }

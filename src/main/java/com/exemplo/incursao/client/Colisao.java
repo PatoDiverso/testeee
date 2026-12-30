@@ -30,6 +30,10 @@ public final class Colisao {
     }
 
     private static final int N = 9; // pedaços por lado de cada Terra
+    private static final List<float[]> PEDACOS_CACHE = new ArrayList<>();
+    private static final Vector3f TMP_N = new Vector3f();
+    private static final Vector3f TMP_V = new Vector3f();
+    private static final Vector3f TMP_C = new Vector3f();
 
     /** Força do tremor da câmera, de 0 a 1. */
     public static float tremor() {
@@ -45,7 +49,8 @@ public final class Colisao {
      * A quebra é uma onda: começa no lado do impacto e varre o cubo até o outro.
      */
     static void estilhacos(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t, int tipo, Vector3f impacto, float opac) {
-        List<float[]> pedacos = new ArrayList<>();
+        List<float[]> pedacos = PEDACOS_CACHE;
+        pedacos.clear();
         float passo = 2 * r / N;
         Vector3f dir = new Vector3f(impacto).normalize();
         for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) for (int k = 0; k < N; k++) {
@@ -129,7 +134,7 @@ public final class Colisao {
         // sem teste de profundidade: os mais distantes primeiro
         pedacos.sort((a, d) -> Float.compare(d[0] * d[0] + d[1] * d[1] + d[2] * d[2], a[0] * a[0] + a[1] * a[1] + a[2] * a[2]));
         for (float[] q : pedacos)
-            bloco(b, m, new Vector3f(q[0], q[1], q[2]), q[3], q[5], (int) q[4], q[6] * opac);
+            bloco(b, m, TMP_C.set(q[0], q[1], q[2]), q[3], q[5], (int) q[4], q[6] * opac);
         // explosões menores estourando no meio dos destroços
         for (int i = 0; i < 16; i++) {
             int id = i * 101 + tipo * 1009;
@@ -307,13 +312,13 @@ public final class Colisao {
         boolean fogo = (cor >> 16 & 255) > 0xC0 && (cor & 255) < 0x40 || cor == 0xFFF0C0;
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, sinal = face % 2 * 2 - 1;
-            Vector3f n = new Vector3f();
+            Vector3f n = TMP_N.zero();
             n.setComponent(eixo, sinal);
             n.rotateY(giro).rotateX(giro * 0.7f);
             if (n.dot(c) + r >= 0) continue;
             float luz = fogo ? 0.8f + 0.04f * face : 0.3f + 0.14f * face;
             for (int k = 0; k < 4; k++) {
-                Vector3f v = new Vector3f();
+                Vector3f v = TMP_V.zero();
                 v.setComponent(eixo, sinal);
                 v.setComponent((eixo + 1) % 3, k == 1 || k == 2 ? 1 : -1);
                 v.setComponent((eixo + 2) % 3, k / 2 == 1 ? 1 : -1);
