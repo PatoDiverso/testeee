@@ -2,7 +2,6 @@ package com.exemplo.incursao.mixin;
 
 import com.exemplo.incursao.client.MagnetoVfx;
 import com.exemplo.incursao.client.SegurarIncursaoVfx;
-import com.exemplo.incursao.client.TeiaCliente;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
@@ -34,22 +33,6 @@ public abstract class PlayerPoseMixin<T extends LivingEntity> extends BipedEntit
     @Inject(method = "setAngles(Lnet/minecraft/entity/LivingEntity;FFFFF)V", at = @At("TAIL"))
     private void poseSegurarIncursao(T entidade, float limbAngle, float limbDistance,
                                      float animationProgress, float headYaw, float headPitch, CallbackInfo ci) {
-        // Cambalhota acrobática do duplo pulo do Homem-Aranha
-        float flip = TeiaCliente.progressoCambalhota(entidade.getUuid());
-        if (flip >= 0f) {
-            float ang = flip * (float) (Math.PI * 2.0);
-            this.body.pitch = ang * 0.25f;
-            this.rightArm.pitch = -2.2f + (float) Math.sin(ang) * 0.8f;
-            this.leftArm.pitch = -2.2f - (float) Math.sin(ang) * 0.8f;
-            this.rightLeg.pitch = -0.95f;
-            this.leftLeg.pitch = -0.95f;
-            this.rightSleeve.copyTransform(this.rightArm);
-            this.leftSleeve.copyTransform(this.leftArm);
-            this.rightPants.copyTransform(this.rightLeg);
-            this.leftPants.copyTransform(this.leftLeg);
-            this.jacket.copyTransform(this.body);
-            return;
-        }
         if (MagnetoVfx.estaUsando(entidade.getUuid())) {
             int tipo = MagnetoVfx.tipoAtivo(entidade.getUuid());
             float respiro = (float) Math.sin(animationProgress * 0.25f) * 0.06f;

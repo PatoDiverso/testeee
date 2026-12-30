@@ -34,7 +34,7 @@ public final class AranhaTrajeModelo {
         ModelData mo = new ModelData();
         mo.getRoot().addChild("olhos", ModelPartBuilder.create().uv(0, 0)
                 .cuboid(-4f, -8f, -4f, 8f, 8f, 8f, dOlhos), ModelTransform.NONE);
-        OLHOS_PARTE = TexturedModelData.of(mo, 32, 32).createModel();
+        OLHOS_PARTE = TexturedModelData.of(mo, 64, 64).createModel();
 
         ModelData mt = new ModelData();
         mt.getRoot().addChild("tronco", ModelPartBuilder.create().uv(16, 16)

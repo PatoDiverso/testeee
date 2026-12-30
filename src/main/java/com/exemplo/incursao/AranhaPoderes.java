@@ -60,6 +60,28 @@ public final class AranhaPoderes extends PersistentState {
 
     public static final Item TRAJE_ARANHA = new dev.emi.trinkets.api.TrinketItem(new Item.Settings().maxCount(1));
 
+    /** Remove os poderes biológicos do Homem-Aranha sem precisar de OP. */
+    public static final Item LIMPADOR_GENETICO = new Item(new Item.Settings().maxCount(1)) {
+        @Override
+        public TypedActionResult<ItemStack> use(World world, PlayerEntity user, Hand hand) {
+            ItemStack stack = user.getStackInHand(hand);
+            if (!world.isClient && user instanceof ServerPlayerEntity sp) {
+                if (!temPoder(sp.getServer(), sp.getUuid())) {
+                    sp.sendMessage(Text.literal("§7Você não possui poderes do Homem-Aranha para remover."), true);
+                    return TypedActionResult.fail(stack);
+                }
+                remover(sp);
+                ServerWorld w = sp.getServerWorld();
+                w.spawnParticles(ParticleTypes.END_ROD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 30, 0.45, 0.65, 0.45, 0.08);
+                w.spawnParticles(ParticleTypes.CLOUD, sp.getX(), sp.getY() + 1.0, sp.getZ(), 20, 0.4, 0.6, 0.4, 0.05);
+                w.playSound(null, sp.getBlockPos(), SoundEvents.BLOCK_BEACON_DEACTIVATE, SoundCategory.PLAYERS, 1.0f, 1.3f);
+                if (!sp.isCreative()) stack.decrement(1);
+                return TypedActionResult.success(stack);
+            }
+            return TypedActionResult.success(stack);
+        }
+    };
+
     public static boolean trajeEquipado(PlayerEntity p) {
         return dev.emi.trinkets.api.TrinketsApi.getTrinketComponent(p)
                 .map(c -> c.isEquipped(TRAJE_ARANHA)).orElse(false);
@@ -153,9 +175,11 @@ public final class AranhaPoderes extends PersistentState {
     static void registrar() {
         Registry.register(Registries.ITEM, new Identifier("incursao", "aranha_radioativa"), ARANHA_RADIOATIVA);
         Registry.register(Registries.ITEM, new Identifier("incursao", "traje_aranha"), TRAJE_ARANHA);
+        Registry.register(Registries.ITEM, new Identifier("incursao", "limpador_genetico"), LIMPADOR_GENETICO);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(g -> {
             g.add(ARANHA_RADIOATIVA);
             g.add(TRAJE_ARANHA);
+            g.add(LIMPADOR_GENETICO);
         });
 
         // Duplo pulo acrobático com cambalhota: sincroniza VFX e som para os outros jogadores!

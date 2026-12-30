@@ -76,11 +76,19 @@ public final class Incursao {
         avisar(server, "§a§lTerra destruída! §eAinda restam " + (terras() - 1 - Integer.bitCount(destruidas)) + ".");
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
             p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER, 1.5f, 0.5f);
-        // quem estava numa delas é lançado ao espaço, com a nave, e continua na luta
+        // quem estava numa delas é lançado ao espaço, SEM nave (a nave de resgate 3D vem buscá-lo!)
         for (ServerPlayerEntity p : List.copyOf(server.getWorld(Missao.OUTRA).getPlayers())) {
             int i = Missao.regiao(server, p.getBlockPos());
-            if (alvos.contains(i)) NaveVoadora.transferir(p, server.getWorld(Cosmos.ESPACO),
-                    Cosmos.orbita(Cosmos.outra((float) tempo / total, i, terras())));
+            if (alvos.contains(i)) {
+                Vec3d orb = Cosmos.orbita(Cosmos.outra((float) tempo / total, i, terras()));
+                p.stopRiding();
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.RESISTANCE, 300, 4, false, false));
+                p.teleport(server.getWorld(Cosmos.ESPACO), orb.x, orb.y, orb.z, p.getYaw(), 0f);
+                p.fallDistance = 0f;
+            }
         }
     }
 
@@ -345,9 +353,21 @@ public final class Incursao {
             }
             return;
         }
-        for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers()))
-            NaveVoadora.transferir(p, server.getWorld(novaTerra ? Cosmos.NOVA : Cosmos.ESPACO),
-                    novaTerra ? new Vec3d(4.5, 180, 0.5) : Cosmos.CASA.pos().add(0, 420, 1000));
+        for (ServerPlayerEntity p : List.copyOf(server.getOverworld().getPlayers())) {
+            if (novaTerra) {
+                NaveVoadora.transferir(p, server.getWorld(Cosmos.NOVA), new Vec3d(4.5, 180, 0.5));
+            } else {
+                // Sem Terra: fica à deriva no espaço SEM nave (ativa a nave de resgate 3D!)
+                p.stopRiding();
+                Vec3d deriva = Cosmos.CASA.pos().add(0, 420, 1000);
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 300, 0, false, false));
+                p.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+                        net.minecraft.entity.effect.StatusEffects.RESISTANCE, 300, 4, false, false));
+                p.teleport(server.getWorld(Cosmos.ESPACO), deriva.x, deriva.y, deriva.z, p.getYaw(), 0f);
+                p.fallDistance = 0f;
+            }
+        }
     }
 
     /** Resgate visual com nave 3D: a nave voa até o jogador, o coloca dentro e salta em dobra para a Terra viva mais próxima! */

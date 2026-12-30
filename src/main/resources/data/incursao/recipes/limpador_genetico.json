@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "  I",
+    "DG ",
+    "M  "
+  ],
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "D": { "item": "minecraft:diamond" },
+    "G": { "item": "minecraft:glass_bottle" },
+    "M": { "item": "minecraft:milk_bucket" }
+  },
+  "result": {
+    "item": "incursao:limpador_genetico",
+    "count": 1
+  }
+}

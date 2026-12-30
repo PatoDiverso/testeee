@@ -172,9 +172,10 @@ final class DoomCliente {
         int cols = 4;
         int x0 = g.getScaledWindowWidth() - 104;
         int yBase = TelaMachado.hudY(g) - 24;
-        g.drawCenteredTextWithShadow(client.textRenderer,
-                "[" + (OrdemAtaques.posicao(OrdemAtaques.doom, poder) + 1) + "/" + TOTAL + "] " + DoomPoderes.NOMES[poder],
-                x0 + 47, yBase - 11, 0xFF40FF70);
+        String titulo = "[" + (OrdemAtaques.posicao(OrdemAtaques.doom, poder) + 1) + "/" + TOTAL + "] " + DoomPoderes.NOMES[poder];
+        int tw = client.textRenderer.getWidth(titulo);
+        int tx = Math.min(g.getScaledWindowWidth() - tw / 2 - 4, x0 + 47);
+        g.drawCenteredTextWithShadow(client.textRenderer, titulo, tx, yBase - 11, 0xFF40FF70);
         for (int i = 0; i < TOTAL; i++) {
             int col = i % cols;
             int row = i / cols;

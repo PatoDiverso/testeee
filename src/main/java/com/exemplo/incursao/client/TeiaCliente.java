@@ -36,16 +36,9 @@ public final class TeiaCliente {
     private static double corda;
     private static int tempo;
     private static boolean antes, puloAntes, usouDuploPulo;
+    private static int ticksNoAr;
     private static final Map<UUID, Vec3d> BALANCOS_OUTROS = new HashMap<>();
-    private static final Map<UUID, Integer> CAMBALHOTA = new HashMap<>();
-    private static final int DURACAO_FLIP = 14;
     private static boolean temPoderAranha;
-
-    /** Progresso de 0..1 da cambalhota acrobática; -1 se não estiver girando. */
-    public static float progressoCambalhota(UUID uuid) {
-        Integer t = CAMBALHOTA.get(uuid);
-        return t == null ? -1f : 1f - (t / (float) DURACAO_FLIP);
-    }
 
     static void registrar() {
         ClientTickEvents.END_CLIENT_TICK.register(TeiaCliente::tick);
@@ -72,14 +65,9 @@ public final class TeiaCliente {
             boolean tem = buf.readBoolean();
             client.execute(() -> temPoderAranha = tem);
         });
-        ClientPlayNetworking.registerGlobalReceiver(com.exemplo.incursao.AranhaPoderes.DUPLO_PULO, (client, handler, buf, sender) -> {
-            UUID dono = buf.readUuid();
-            client.execute(() -> CAMBALHOTA.put(dono, DURACAO_FLIP));
-        });
         net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT
                 .register((handler, client) -> {
                     BALANCOS_OUTROS.clear();
-                    CAMBALHOTA.clear();
                     temPoderAranha = false;
                 });
         HudRenderCallback.EVENT.register((g, delta) -> barra(g));
@@ -113,28 +101,25 @@ public final class TeiaCliente {
         boolean pode = client.currentScreen == null && p.getMainHandStack().isEmpty() && p.isAlive()
                 && !p.isSpectator() && Teia.equipado(p);
 
-        // Atualiza timer das cambalhotas ativas
-        if (!client.isPaused() && !CAMBALHOTA.isEmpty()) {
-            CAMBALHOTA.replaceAll((u, t) -> t - 1);
-            CAMBALHOTA.values().removeIf(t -> t <= 0);
-        }
-
-        // Duplo pulo acrobático com cambalhota no ar (poderes biológicos do Homem-Aranha)
+        // Duplo pulo (poderes biológicos do Homem-Aranha): só ativa DEPOIS de soltar Espaço e apertar de novo no ar!
         boolean puloApertado = client.options.jumpKey.isPressed();
         boolean puloClicou = puloApertado && !puloAntes;
         puloAntes = puloApertado;
         if (p.isOnGround() || p.isTouchingWater() || p.horizontalCollision) {
             usouDuploPulo = false;
-        } else if (temPoderAranha && puloClicou && !usouDuploPulo && client.currentScreen == null
-                && !p.hasVehicle() && !p.getAbilities().flying && !p.isFallFlying() && ancora == null) {
-            usouDuploPulo = true;
-            Vec3d vel = p.getVelocity();
-            Vec3d frente = Vec3d.fromPolar(0, p.getYaw()).multiply(0.42);
-            p.setVelocity(vel.x * 0.7 + frente.x, Math.max(0.72, vel.y + 0.58), vel.z * 0.7 + frente.z);
-            p.fallDistance = 0f;
-            CAMBALHOTA.put(p.getUuid(), DURACAO_FLIP);
-            p.playSound(SoundEvents.ENTITY_BAT_TAKEOFF, 0.8f, 1.35f);
-            ClientPlayNetworking.send(com.exemplo.incursao.AranhaPoderes.DUPLO_PULO, PacketByteBufs.create());
+            ticksNoAr = 0;
+        } else {
+            ticksNoAr++;
+            if (temPoderAranha && ticksNoAr >= 4 && puloClicou && !usouDuploPulo && client.currentScreen == null
+                    && !p.hasVehicle() && !p.getAbilities().flying && !p.isFallFlying() && ancora == null) {
+                usouDuploPulo = true;
+                Vec3d vel = p.getVelocity();
+                Vec3d frente = Vec3d.fromPolar(0, p.getYaw()).multiply(0.38);
+                p.setVelocity(vel.x * 0.75 + frente.x, Math.max(0.68, vel.y * 0.4 + 0.56), vel.z * 0.75 + frente.z);
+                p.fallDistance = 0f;
+                p.playSound(SoundEvents.ENTITY_BAT_TAKEOFF, 0.8f, 1.35f);
+                ClientPlayNetworking.send(com.exemplo.incursao.AranhaPoderes.DUPLO_PULO, PacketByteBufs.create());
+            }
         }
 
         // Escalar paredes: só para quem adquiriu os poderes biológicos do Homem-Aranha (Aranha Radioativa)

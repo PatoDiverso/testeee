@@ -132,7 +132,8 @@ final class EspacoCliente {
             todos.add(Cosmos.outra(1));
             todos.add(Cosmos.luaOutra(1, ctx.world().getTime() + tick));
         }
-        if (vitoria >= 0 || choque >= Colisao.QUEBRA) todos.removeIf(c -> c.nome().equals("Lua deles"));
+        if (vitoria >= 0 || (choque >= Colisao.QUEBRA && !IncursaoClient.sobrou))
+            todos.removeIf(c -> c.nome().equals("Lua deles"));
         if (choque >= Colisao.QUEBRA || IncursaoClient.semTerra) todos.removeIf(c -> c.nome().equals("Lua"));
         todos.sort(Comparator.comparingDouble((Cosmos.Corpo c) -> -c.pos().distanceTo(cam)));
         for (Cosmos.Corpo c : todos) {
