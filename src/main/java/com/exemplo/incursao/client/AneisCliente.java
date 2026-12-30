@@ -104,25 +104,7 @@ final class AneisCliente {
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !AneisPoderes.equipado(client.player)) return;
         ItemStack[] icones = ICONES;
-        // 7 quadros: barra mais larga que a do machado, então tem posição própria
-        int largura = 7 * 24 - 2, meio = g.getScaledWindowWidth() - largura / 2 - 6;
-        boolean cabe = g.getScaledWindowWidth() - largura - 6 > g.getScaledWindowWidth() / 2 + 95;
-        int y = g.getScaledWindowHeight() - (cabe ? 36 : 92), x0 = meio - largura / 2;
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.aneis, poder) + 1) + "/7] " + NOMES[poder], meio, y - 11, 0xFFFFC840);
-        for (int i = 0; i < 7; i++) {
-            int x = x0 + i * 24, k = OrdemAtaques.aneis[i];
-            g.fill(x, y, x + 22, y + 22, 0xB0201400);
-            g.drawBorder(x, y, 22, 22, k == poder ? 0xFFFFC840 : 0xFF605030);
-            g.drawItem(icones[k], x + 3, y + 3);
-            if (recargas[k] > 0) {
-                g.getMatrices().push();
-                g.getMatrices().translate(0, 0, 200); // por cima do ícone
-                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
-                g.getMatrices().pop();
-            }
-        }
-        g.fill(x0, y + 24, x0 + largura, y + 28, 0xB0000000); // carga do shift
-        g.fill(x0, y + 24, x0 + largura * carga / 100, y + 28, carga > 50 ? 0xFF33E6FF : 0xFFFFC840);
+        Painel.barra(g, OrdemAtaques.aneis, NOMES, icones, poder, recargas,
+                0xFFFFC840, carga, carga > 50 ? 0xFF33E6FF : 0xFFFFC840, -1);
     }
 }

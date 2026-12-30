@@ -169,34 +169,8 @@ final class DoomCliente {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.options.hudHidden || TelaMachado.segura(client) || !segura(client)) return;
         ItemStack[] icones = ICONES;
-        int cols = 4;
-        int x0 = g.getScaledWindowWidth() - 104;
-        int yBase = TelaMachado.hudY(g) - 24;
-        String titulo = "[" + (OrdemAtaques.posicao(OrdemAtaques.doom, poder) + 1) + "/" + TOTAL + "] " + DoomPoderes.NOMES[poder];
-        int tw = client.textRenderer.getWidth(titulo);
-        int tx = Math.min(g.getScaledWindowWidth() - tw / 2 - 4, x0 + 47);
-        g.drawCenteredTextWithShadow(client.textRenderer, titulo, tx, yBase - 11, 0xFF40FF70);
-        for (int i = 0; i < TOTAL; i++) {
-            int col = i % cols;
-            int row = i / cols;
-            int x = x0 + col * 24;
-            int y = yBase + row * 24;
-            int k = OrdemAtaques.doom[i];
-            g.fill(x, y, x + 22, y + 22, 0xB8001806);
-            g.drawBorder(x, y, 22, 22, k == poder ? 0xFF40FF70 : 0xFF1D4F28);
-            g.drawItem(icones[k], x + 3, y + 3);
-            if (recargas[k] > 0) {
-                g.getMatrices().push();
-                g.getMatrices().translate(0, 0, 200);
-                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
-                g.getMatrices().pop();
-            }
-        }
-        if (poder == 6) {
-            g.drawCenteredTextWithShadow(client.textRenderer, "§aShift+Clique: Menu",
-                    x0 + 47, yBase + 49, 0xFF80FF98);
-        }
+        Painel.barra(g, OrdemAtaques.doom, DoomPoderes.NOMES, icones, poder, recargas,
+                0xFF59F793, -1, 0, -1);
     }
 
     private static void desenharMundo(WorldRenderContext ctx) {

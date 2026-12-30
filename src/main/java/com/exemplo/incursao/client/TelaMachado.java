@@ -55,14 +55,6 @@ final class TelaMachado extends Screen {
 
     private TelaMachado() { super(Text.literal("Destinos da Bifrost")); }
 
-    /** Canto direito: o chat fica à esquerda. Sobe se for bater na hotbar. */
-    static int hudX(DrawContext g) { return g.getScaledWindowWidth() - 77; }
-
-    static int hudY(DrawContext g) {
-        boolean cabe = g.getScaledWindowWidth() - 148 > g.getScaledWindowWidth() / 2 + 95;
-        return g.getScaledWindowHeight() - (cabe ? 36 : 92);
-    }
-
     static void registrar() {
         OrdemAtaques.carregar(TelaOrdem.arquivo());
         KeyBinding ordenar = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -174,27 +166,8 @@ final class TelaMachado extends Screen {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!segura(client) || client.options.hudHidden) return;
         ItemStack[] icones = icones();
-        int meio = hudX(g), y = hudY(g);
-        g.drawCenteredTextWithShadow(client.textRenderer, "[" + (OrdemAtaques.posicao(OrdemAtaques.machado, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFF7FD0FF);
-        for (int i = 0; i < 6; i++) {
-            int x = meio - 71 + i * 24, k = OrdemAtaques.machado[i];
-            g.fill(x, y, x + 22, y + 22, 0xB0000820);
-            g.drawBorder(x, y, 22, 22, k == poder ? 0xFF7FD0FF : 0xFF304060);
-            g.drawItem(icones[k], x + 3, y + 3);
-            if (recargas[k] > 0) {
-                g.getMatrices().push();
-                g.getMatrices().translate(0, 0, 200); // por cima do ícone
-                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
-                g.getMatrices().pop();
-            }
-        }
-        g.fill(meio - 71, y + 24, meio + 71, y + 28, 0xB0000000); // carga do shift
-        g.fill(meio - 71, y + 24, meio - 71 + 142 * carga / 100, y + 28, carga > 50 ? 0xFFA040FF : 0xFF3C78FF);
-        if (poder == 2) { // energia do feixe
-            g.fill(meio - 71, y + 29, meio + 71, y + 32, 0xB0000000);
-            g.fill(meio - 71, y + 29, meio - 71 + 142 * energia / 100, y + 32, 0xFF7FE8FF);
-        }
+        Painel.barra(g, OrdemAtaques.machado, NOMES, icones, poder, recargas,
+                0xFF7FD0FF, carga, carga > 50 ? 0xFFA040FF : 0xFF428DFF, poder == 2 ? energia : -1);
     }
 
     private static void faiscas(MinecraftClient client, Vec3d p, int quantas) {
@@ -295,7 +268,8 @@ final class TelaMachado extends Screen {
     @Override
     public void render(DrawContext g, int x, int y, float delta) {
         renderBackground(g);
-        g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 46, 0xFF7FE8FF);
+        Painel.menu(g, width / 2, height / 2 - 68, 224, 104, 0xFF7FD0FF,
+                title.getString(), "Selecione o destino");
         super.render(g, x, y, delta);
     }
 

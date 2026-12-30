@@ -58,6 +58,8 @@ final class Paz {
     private static final int PACIENCIA = 600; // 30 s para responder
 
     /** Enquanto for falso, ninguém da outra Terra ataca. */
+    static void limparSessao() { proximaEntrega = 0; }
+
     static boolean hostis() { return hostis; }
 
     static boolean ehEmissario(UUID id) { return emissarios.contains(id); }

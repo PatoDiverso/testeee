@@ -23,11 +23,13 @@ import java.util.*;
  */
 final class Salvar {
     private static final String[][] CAMPOS = {
-        {"Incursao", "ativa:Z", "destruida:Z", "novaTerra:Z", "tempo:I", "total:I", "depois:I", "empurrando:Z", "jaSegurou:Z", "empurrao:I", "terras:I", "destruidas:I", "nucleo:P", "blocoOriginal:S", "bombaTempo:I", "bombaUsada:Z", "quebrando:I", "outraSobrou:Z", "bombaTotal:I", "invasores:*U"},
+        {"Incursao", "ativa:Z", "destruida:Z", "novaTerra:Z", "tempo:I", "total:I", "depois:I", "empurrando:Z", "jaSegurou:Z", "empurrao:I", "terras:I", "destruidas:I", "nucleo:P", "blocoOriginal:S", "bombaTempo:I", "bombaUsada:Z", "quebrando:I", "outraSobrou:Z", "bombaTotal:I", "invasores:*U",
+            "RACHAS:UP", "DERIVA:UI", "NAVES_RESGATE:UU", "DOBRA_RESGATE:UI", "PORTAL_RESGATE:UI"},
         {"Missao", "naveAqui:P", "preparadas:I", "bombas:*P", "aberta:Z", "guardas:*U"},
         {"Paz", "emissarios:*U", "pagos:I", "blocoAqui:P", "hostis:Z", "respondeu:Z", "desistiram:Z", "falhou:Z", "ataque:Z", "disparo:I", "espera:I"},
         {"Multiverso", "ultimo:I", "contagem:I", "vila:P"},
-        {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI"}
+        {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI", "chefesSpawnados:*U"},
+        {"Guerra", "SOLDADOS:*U", "ataqueTempo:I", "ataqueAtacante:I", "ataqueAlvo:I"}
     };
 
     static void registrar() {
@@ -52,7 +54,10 @@ final class Salvar {
         return f;
     }
 
+    private static boolean bloquearGravacao;
+
     private static void salvar(MinecraftServer server) {
+        if (bloquearGravacao) return;
         try {
             NbtCompound tudo = new NbtCompound();
             for (String[] grupo : CAMPOS) {
@@ -82,7 +87,11 @@ final class Salvar {
             // grava num temporário e troca, para não corromper o arquivo
             File destino = arquivo(server), tmp = new File(destino.getPath() + ".tmp");
             NbtIo.writeCompressed(tudo, tmp);
-            Files.move(tmp.toPath(), destino.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(tmp.toPath(), destino.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                Files.move(tmp.toPath(), destino.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (Exception e) {
             System.err.println("[incursao] nao foi possivel salvar: " + e);
         }
@@ -91,6 +100,7 @@ final class Salvar {
     @SuppressWarnings("unchecked")
     private static void carregar(MinecraftServer server) {
         limpar();
+        bloquearGravacao = false;
         File origem = arquivo(server);
         if (!origem.exists()) return;
         try {
@@ -116,7 +126,16 @@ final class Salvar {
                 }
             }
         } catch (Exception e) {
+            // Nunca execute uma incursão parcialmente lida. Preserve os bytes para recuperação.
+            limpar();
+            try {
+                Files.copy(origem.toPath(), origem.toPath().resolveSibling("incursao.dat.invalido-" + System.currentTimeMillis()));
+            } catch (java.io.IOException falha) {
+                bloquearGravacao = true;
+                e.addSuppressed(falha);
+            }
             System.err.println("[incursao] nao foi possivel carregar: " + e);
+            e.printStackTrace();
         }
     }
 
@@ -133,6 +152,9 @@ final class Salvar {
                 }
             }
             ((ServerBossBar) campo("Incursao", "barra").get(null)).clearPlayers();
+            ((ServerBossBar) campo("Incursao", "barraBomba").get(null)).clearPlayers();
+            Missao.limparSessao();
+            Paz.limparSessao();
         } catch (Exception e) {
             System.err.println("[incursao] nao foi possivel limpar: " + e);
         }

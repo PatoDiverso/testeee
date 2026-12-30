@@ -36,9 +36,8 @@ final class TelaDoom extends Screen {
     @Override
     public void render(DrawContext g, int x, int y, float delta) {
         renderBackground(g);
-        g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 54, 0xFF40FF70);
-        g.drawCenteredTextWithShadow(textRenderer, Text.literal("Escolha o destino do portal místico"),
-                width / 2, height / 2 - 43, 0xFF90C8A0);
+        Painel.menu(g, width / 2, height / 2 - 74, 224, 130, 0xFF59F793,
+                title.getString(), "Selecione a dimensão");
         super.render(g, x, y, delta);
     }
 

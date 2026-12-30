@@ -36,7 +36,8 @@ final class TelaRepulsor extends Screen {
     @Override
     public void render(DrawContext g, int x, int y, float delta) {
         renderBackground(g);
-        g.drawCenteredTextWithShadow(textRenderer, title, width / 2, height / 2 - 36, 0xFF7FE8FF);
+        Painel.menu(g, width / 2, height / 2 - 58, 224, 104, 0xFFFFA76A,
+                title.getString(), "Escolha a ação orbital");
         super.render(g, x, y, delta);
     }
 

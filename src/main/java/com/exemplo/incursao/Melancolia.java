@@ -101,7 +101,8 @@ final class Melancolia {
                 mundo.spawnParticles(ParticleTypes.WHITE_ASH, p.getX(), p.getY() + 4, p.getZ(),
                         (progresso < Colapso.DEGRADACAO ? 2 : 30) + (int) (90 * progresso), 12, 5, 12, 0.01);
             }
-            for (int i = 0; i < 8 + (int) (20 * progresso); i++) murchar(mundo, p.getBlockPos());
+            if (mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR) && progresso >= Colapso.DEGRADACAO)
+                for (int i = 0; i < 8 + (int) (20 * progresso); i++) murchar(mundo, p.getBlockPos());
 
             if (tempo % 400 == 100 && ecos.size() < 6) {
                 BlockPos pos = Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 18);
@@ -116,10 +117,12 @@ final class Melancolia {
             }
         }
 
-        abalos(mundo, tempo, progresso);
+        boolean destruir = mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        if (destruir) abalos(mundo, tempo, progresso);
         fimDosTempos(mundo, tempo, total, progresso);
         combate(mundo, tempo, progresso);
-        queimar(mundo, tempo);
+        if (destruir) queimar(mundo, tempo);
+        else queimando.clear();
         caos(mundo, tempo, total, progresso);
 
         // os ecos só olham para você; ao chegar perto, falam e viram cinza
@@ -289,7 +292,7 @@ final class Melancolia {
     private static void acender(ServerWorld mundo, BlockPos pos) {
         float p = Incursao.progressoAtual();
         if (p < Colapso.INCINERACAO) return; // fogo só a partir dos 15 min
-        if (queimando.size() >= 1500) return;
+        if (queimando.size() >= 1500 || !mundo.isChunkLoaded(pos)) return;
         BlockState s = mundo.getBlockState(pos);
         if (s.isIn(BlockTags.LEAVES)) queimando.putIfAbsent(pos.toImmutable(), 40 + mundo.random.nextInt(41));
         else if (p >= Colapso.DESTRUICAO && s.isIn(BlockTags.LOGS)) queimando.putIfAbsent(pos.toImmutable(), 300 + mundo.random.nextInt(301));
@@ -308,13 +311,13 @@ final class Melancolia {
             if (progresso > Colapso.DESTRUICAO && tempo % 500 == 0 && fendas.size() < 4)
                 fendas.put(Incursao.posicaoPerto(mundo, p.getBlockPos(), 10, 20), 1200);
             // pedaços do chão sobem para o céu
-            if (progresso > Colapso.COLAPSO && tempo % 3 == 0 && rochas.size() < 60) {
+            if (progresso > Colapso.COLAPSO && tempo % 3 == 0 && rochas.size() < 60 && mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR)) {
                 BlockPos alvo = p.getBlockPos().add(mundo.random.nextBetween(-24, 24), 0,
                         mundo.random.nextBetween(-24, 24));
                 if (!mundo.isChunkLoaded(alvo)) continue;
                 BlockPos chao = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, alvo).down();
                 BlockState s = mundo.getBlockState(chao);
-                if ((s.isIn(BlockTags.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))
+                if (!s.hasBlockEntity() && (s.isIn(BlockTags.DIRT) || s.isOf(Blocks.STONE) || s.isOf(Blocks.SAND))
                         && chao.getSquaredDistance(p.getBlockPos()) > 25) {
                     FallingBlockEntity rocha = FallingBlockEntity.spawnFromBlock(mundo, chao, s);
                     rocha.dropItem = false;
@@ -346,22 +349,23 @@ final class Melancolia {
     }
 
     private static void murchar(ServerWorld mundo, BlockPos centro) {
-        if (Incursao.progressoAtual() < Colapso.DEGRADACAO) return;
+        boolean derreter = Incursao.progressoAtual() >= Colapso.INCINERACAO;
         BlockPos alvo = centro.add(mundo.random.nextBetween(-32, 32), 0, mundo.random.nextBetween(-32, 32));
         if (!mundo.isChunkLoaded(alvo)) return;
         BlockPos topo = mundo.getTopPosition(Heightmap.Type.MOTION_BLOCKING, alvo);
         BlockState emCima = mundo.getBlockState(topo);
         if (emCima.isIn(BlockTags.SMALL_FLOWERS)) trocar(mundo, topo, Blocks.DEAD_BUSH.getDefaultState());
-        else if (emCima.isOf(Blocks.GRASS) || neve(emCima)) trocar(mundo, topo, Blocks.AIR.getDefaultState());
+        else if (emCima.isOf(Blocks.GRASS) || (derreter && neve(emCima))) trocar(mundo, topo, Blocks.AIR.getDefaultState());
 
         BlockPos chao = topo.down();
         BlockState estado = mundo.getBlockState(chao);
         if (estado.isOf(Blocks.GRASS_BLOCK)) trocar(mundo, chao, Blocks.COARSE_DIRT.getDefaultState());
-        else if (neve(estado)) trocar(mundo, chao, Blocks.AIR.getDefaultState());
+        else if (derreter && neve(estado)) trocar(mundo, chao, Blocks.AIR.getDefaultState());
         else acender(mundo, chao);
     }
 
     static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
+        if (mundo.getBlockState(pos).hasBlockEntity()) return;
         mundo.setBlockState(pos, novo, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
     }
 

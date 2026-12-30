@@ -253,26 +253,7 @@ public final class TeiaCliente {
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !Teia.equipado(client.player)) return;
         ItemStack[] icones = ICONES;
-        int largura = 6 * 24 - 2;
-        int meio = g.getScaledWindowWidth() - largura / 2 - 6;
-        int y = TelaMachado.hudY(g);
-        int x0 = meio - largura / 2;
-        g.drawCenteredTextWithShadow(client.textRenderer,
-                "[" + (OrdemAtaques.posicao(OrdemAtaques.teia, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFFFF6060);
-        for (int i = 0; i < 6; i++) {
-            int x = x0 + i * 24, k = OrdemAtaques.teia[i];
-            g.fill(x, y, x + 22, y + 22, 0xB0200000);
-            g.drawBorder(x, y, 22, 22, k == poder ? 0xFFFF6060 : 0xFF603030);
-            g.drawItem(icones[k], x + 3, y + 3);
-            if (recargas[k] > 0) {
-                g.getMatrices().push();
-                g.getMatrices().translate(0, 0, 200); // por cima do ícone
-                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
-                g.getMatrices().pop();
-            }
-        }
-        g.fill(x0, y + 24, x0 + largura, y + 28, 0xB0000000); // carga do shift
-        g.fill(x0, y + 24, x0 + largura * carga / 100, y + 28, 0xFFFFFFFF);
+        Painel.barra(g, OrdemAtaques.teia, NOMES, icones, poder, recargas,
+                0xFFFF7378, carga, 0xFFFFFFFF, -1);
     }
 }

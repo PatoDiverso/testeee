@@ -197,6 +197,8 @@ public final class AranhaPoderes extends PersistentState {
             }
         }));
 
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> SENTIDO_CD.clear());
+
         // Sincroniza ao entrar no servidor
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 sincronizar(handler.getPlayer(), temPoder(server, handler.getPlayer().getUuid())));

@@ -57,7 +57,7 @@ public final class Missao {
     }
 
     private static void preparar(ServerWorld la, int i) {
-        if ((preparadas & 1 << i) != 0) return;
+        if (!la.getGameRules().getBoolean(IncursaoMod.DESTRUIR) || i < 0 || i >= Incursao.terras() - 1 || (preparadas & 1 << i) != 0) return;
         preparadas |= 1 << i;
         BlockPos centro = base(la, i);
         // Reduz crateras síncronas na chegada (de 35 para 10) para evitar congelamento ao viajar entre Terras
@@ -83,7 +83,6 @@ public final class Missao {
 
     /** Fila de colunas a destruir, das mais próximas para as mais distantes. */
     private static void prepararRuinas(BlockPos centro) {
-        ruinas.clear();
         List<BlockPos> lista = new ArrayList<>();
         for (int x = -64; x <= 96; x++) for (int z = -96; z <= 96; z++)
             if (x * x + z * z <= 9216 && x * x + z * z > 30) lista.add(centro.add(x, 0, z));
@@ -93,7 +92,9 @@ public final class Missao {
 
     private static void arruinar(ServerWorld la) {
         for (int i = 0; i < 350 && !ruinas.isEmpty(); i++) {
-            BlockPos topo = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ruinas.poll()).down();
+            BlockPos coluna = ruinas.poll();
+            if (!la.isChunkLoaded(coluna) || !Multiverso.longeDaVila(coluna)) continue;
+            BlockPos topo = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, coluna).down();
             while (la.getBlockState(topo).isIn(net.minecraft.registry.tag.BlockTags.LEAVES)
                     || la.getBlockState(topo).isAir() && topo.getY() > 62
                     || la.getBlockState(topo).isIn(net.minecraft.registry.tag.BlockTags.LOGS) && la.random.nextInt(4) != 0) {
@@ -181,9 +182,9 @@ public final class Missao {
             }
             ServerWorld la = p.server.getWorld(OUTRA);
             for (BlockPos b : bombas)
-                if (la != null && la.isChunkLoaded(b)) {
+                if (la != null && la.isChunkLoaded(b) && la.getBlockState(b).isOf(Blocks.TNT)) {
                     la.setBlockState(b, Blocks.AIR.getDefaultState());
-                    la.createExplosion(null, b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5, 8f, World.ExplosionSourceType.TNT);
+                    la.createExplosion(null, b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5, 8f, la.getGameRules().getBoolean(IncursaoMod.DESTRUIR) ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
                 }
             item.decrement(1);
             Set<Integer> alvos = new HashSet<>();
@@ -202,7 +203,7 @@ public final class Missao {
     static BlockPos chegarNaOutra(ServerPlayerEntity p, int terra) {
         ServerWorld la = p.server.getWorld(OUTRA);
         preparar(la, terra);
-        while (!ruinas.isEmpty()) arruinar(la);
+        // O tick avança a fila gradualmente. Não processe 27 mil colunas durante o teleporte.
         BlockPos chegada = base(la, terra);
         if (terra == 0) Multiverso.montarVila(la, chegada);
         guardar(la, p);
@@ -231,7 +232,7 @@ public final class Missao {
                 if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
             return;
         }
-        if (!la.getPlayers().isEmpty()) arruinar(la);
+        if (!la.getPlayers().isEmpty() && la.getGameRules().getBoolean(IncursaoMod.DESTRUIR)) arruinar(la);
         if (relogio % 5 == 0) for (ServerPlayerEntity p : la.getPlayers()) inferno(la, p);
         if (relogio % 900 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
     }
@@ -241,11 +242,12 @@ public final class Missao {
         int terra = regiao(la.getServer(), p.getBlockPos());
         preparar(la, terra);
         BlockPos chegada = base(la, terra);
-        for (int i = 0; i < 300; i++) {
+        boolean destruir = la.getGameRules().getBoolean(IncursaoMod.DESTRUIR);
+        for (int i = 0; destruir && i < 300; i++) {
             BlockPos ar = p.getBlockPos().add(la.random.nextBetween(-48, 48), 0, la.random.nextBetween(-48, 48));
             if (!la.isChunkLoaded(ar)) continue;
             BlockPos chao = la.getTopPosition(Heightmap.Type.MOTION_BLOCKING, ar).down();
-            if (chao.getSquaredDistance(chegada) < 64) continue;
+            if (chao.getSquaredDistance(chegada) < 64 || !Multiverso.longeDaVila(chao)) continue;
             BlockState s = la.getBlockState(chao);
             if (s.isIn(net.minecraft.registry.tag.BlockTags.LEAVES))
                 la.setBlockState(chao, Blocks.AIR.getDefaultState(), 18);
@@ -263,7 +265,7 @@ public final class Missao {
         if (relogio % 80 == 0) {
             BlockPos c = Incursao.posicaoPerto(la, p.getBlockPos(), 16, 64);
             if (c.getSquaredDistance(chegada) > 200 && Multiverso.longeDaVila(c))
-                la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, World.ExplosionSourceType.TNT);
+                la.createExplosion(null, c.getX(), c.getY(), c.getZ(), 6f, destruir ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
         }
     }
 
@@ -320,11 +322,16 @@ public final class Missao {
         ServerWorld la = server.getWorld(OUTRA);
         if (la != null) {
             Multiverso.desmontarVila(la);
-            for (BlockPos b : bombas) la.setBlockState(b, Blocks.AIR.getDefaultState());
+            for (BlockPos b : bombas) if (la.getBlockState(b).isOf(Blocks.TNT)) la.setBlockState(b, Blocks.AIR.getDefaultState());
         }
         naveAqui = null;
         bombas.clear();
         preparadas = 0;
-        travaControle = 0;
+        limparSessao();
+    }
+
+    static void limparSessao() {
+        relogio = travaControle = 0;
+        ruinas.clear();
     }
 }

@@ -11,7 +11,7 @@ final class TerraNoCeu {
     private static final Vector3f SOL = new Vector3f(0.85f, -0.15f, 0.5f).normalize();
     private static float suave = 0;
     private static float fim = 0; // 0 longe, 1 quase encostando
-    private static float verm = 0; // quanto o planeta está avermelhado
+    private static double quadroAnterior = Double.NaN;
 
     private static final Vector3f ultimo = new Vector3f(0, 65, -76);
     private static float ultimoRaio = 30;
@@ -22,11 +22,22 @@ final class TerraNoCeu {
 
     static void desenhar(WorldRenderContext ctx, float progresso, boolean minha) {
         boolean explodiu = !minha && Colisao.vitoria >= 0; // a inimiga foi destruída
-        if (progresso < 0) suave = 0;
-        if (progresso < 0 && !explodiu) ultimaLua.zero();
-        if (progresso < 0 && !explodiu) return;
-        suave += (progresso - suave) * 0.02f; // cresce sem dar saltos
-        float dano = minha ? 0 : suave * (1 + 3 * Math.max(0, Math.min(1, Colisao.choque / (float) Colisao.QUEBRA)));
+        // Interpolação por tempo do jogo: o planeta se aproxima no mesmo ritmo a 30 e a 144 FPS.
+        double agora = ctx.world().getTime() + (double) ctx.tickDelta();
+        if (progresso < 0) {
+            quadroAnterior = Double.NaN;
+            suave = 0;
+            if (!explodiu) {
+                ultimaLua.zero();
+                return;
+            }
+        } else {
+            double dt = agora - quadroAnterior;
+            if (Double.isNaN(dt) || dt < -1 || dt > 100) suave = progresso;
+            else suave += (progresso - suave) * (float) -Math.expm1(-0.062 * Math.max(0, dt));
+            quadroAnterior = agora;
+        }
+        float dano = suave * (1 + 3 * Math.max(0, Math.min(1, Colisao.choque / (float) Colisao.QUEBRA)));
         float t = (ctx.world().getTime() % 240000) + ctx.tickDelta();
         Matrix4f m = ctx.matrixStack().peek().getPositionMatrix();
         // nos últimos 12% da contagem o planeta desce sobre o mundo
@@ -114,13 +125,13 @@ final class TerraNoCeu {
                                 float volta, int i, float t, float e, float dano, boolean minha, boolean explodiu) {
         if (!minha) raio *= Math.max(0.001f, IncursaoClient.nasce(ctx.tickDelta()));
         raio *= Math.max(0.001f, 1 - e);
-        // a face do planeta vai se alinhando, virada para baixo
-        float giro = (float) Math.IEEEremainder(t * 0.0006f, Math.PI * 2) * (1 - fim);
+        // Ângulo periódico sem salto em +/- pi. A inclinação converge para zero no impacto.
+        float giro = (float) (Math.IEEEremainder(ctx.world().getTime() + (double) ctx.tickDelta(), 10472)
+                * (Math.PI * 2 / 10472)) + i * 1.37f;
         // a nossa Terra brilha azul; a inimiga, vermelha e cada vez mais forte
         boolean propria = minha && i == 0; // só a principal pode ser a Terra de quem olha
-        int aura = propria ? 0x3FA0FF : 0xFF2A1A;
+        int aura = propria ? 0x5BCCFF : mistura(0xED785D, 0xFF3214, suave);
         float forca = propria ? 0.7f : Math.min(1, 0.15f + suave) * (0.92f + 0.08f * (float) Math.sin(t * 0.15f));
-        verm = propria ? 0 : 0.5f * suave;
         Vector3f[] cantos = Aura.cantos(centro, raio * 0.8f, giro, 0.45f * (1 - fim), 0.35f * (1 - fim));
         if (!explodiu && Colisao.choque < Colisao.QUEBRA) Aura.fora(b, m, centro, cantos, aura, forca);
         float quebra = Colisao.choque - Colisao.QUEBRA + ctx.tickDelta();
@@ -139,15 +150,16 @@ final class TerraNoCeu {
                 if (!minha && i == 0) luaSeParte(b, m, raio * 0.8f, quebra, 420);
             }
         } else {
-            float a = -t / 1200 * 6.2832f;
+            float a = -(t % 1200) / 1200 * 6.2831855f;
             Vector3f lua = new Vector3f((float) Math.cos(a) * 1.7f, (float) Math.sin(a) * 0.5f, (float) Math.sin(a)).mul(raio).add(centro);
             boolean atras = lua.lengthSquared() > centro.lengthSquared();
-            if (!minha && i == 0 && atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
-            cubo(b, m, centro, raio * 0.8f, giro, false, propria ? 0 : dano, propria);
-            cubo(b, m, centro, raio * 0.84f, giro * 1.7f, true, propria ? 0 : dano, propria);
+            if (!minha && i == 0 && atras) cubo(b, m, lua, raio * 0.14f, 0.6f, Camada.LUA, 0, false);
+            if (!propria && e == 0) destrocos(b, m, centro, raio, t, true);
+            cubo(b, m, centro, raio * 0.8f, giro, Camada.SOLO, propria ? 0 : dano, propria);
+            cubo(b, m, centro, raio * 0.84f, giro + 0.08f * (float) Math.sin((t % 2000) * (Math.PI / 1000)), Camada.NUVENS, propria ? 0 : dano, propria);
             Aura.borda(b, m, centro, cantos, aura, forca * 0.85f);
-            if (!minha && i == 0 && !atras) Colisao.bloco(b, m, lua, raio * 0.14f, 0.6f, 0xA2A2A8, 1);
-            if (!propria && e == 0) destrocos(b, m, centro, raio, t);
+            if (!minha && i == 0 && !atras) cubo(b, m, lua, raio * 0.14f, 0.6f, Camada.LUA, 0, false);
+            if (!propria && e == 0) destrocos(b, m, centro, raio, t, false);
             if (!minha && i == 0) { ultimo.set(centro); ultimoRaio = raio * 0.8f; ultimaLua.set(lua); }
         }
 
@@ -168,80 +180,136 @@ final class TerraNoCeu {
         Colisao.estilhacos(b, m, ultimaLua, raioTerra * 0.175f, t, 2, new Vector3f(0, -1, 0), Colisao.some(t, fim));
     }
 
-    private static final int N = 64; // blocos por lado de cada face
-    private static final boolean[] PRONTO = new boolean[6 * N * N];
-    private static final float[] H = new float[6 * N * N], NU = new float[6 * N * N], FE = new float[6 * N * N];
+    private enum Camada { SOLO, NUVENS, LUA }
+
+    private static final int N = 64;
+    private static final int CELULAS = 6 * N * N;
+    private static final boolean[] PRONTO = new boolean[CELULAS];
+    private static final float[] H = new float[CELULAS], NU = new float[CELULAS],
+            FE = new float[CELULAS], SORTE = new float[CELULAS];
+    private static final int[] MAPA = new int[CELULAS];
+
+    private static float limitar(float f) {
+        return Math.max(0, Math.min(1, f));
+    }
+
+    private static int mistura(int a, int b, float f) {
+        int k = (int) (256 * limitar(f)), j = 256 - k;
+        int rb = ((a & 0xFF00FF) * j + (b & 0xFF00FF) * k) >>> 8;
+        int g = ((a & 0x00FF00) * j + (b & 0x00FF00) * k) >>> 8;
+        return (rb & 0xFF00FF) | (g & 0x00FF00);
+    }
+
+    // O ruído é amostrado em 3D para que as costas atravessem as arestas sem cortes.
+    private static void cartografar(int id, int face, int i, int j, Vector3f p) {
+        int eixo = face / 2;
+        p.setComponent(eixo, face % 2 * 2 - 1);
+        p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / N - 1);
+        p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / N - 1);
+        float h = H[id] = fbm(p.x * 1.8f + 4, p.y * 1.8f, p.z * 1.8f);
+        NU[id] = fbm(p.x * 3 + 9, p.y * 6, p.z * 3);
+        FE[id] = Math.abs(fbm(p.x * 3 - 7, p.y * 3, p.z * 3 + 3) - 0.5f);
+        SORTE[id] = hash(i, j, face);
+        float latitude = Math.abs(p.y) / (float) Math.sqrt(p.lengthSquared());
+        int cor = h < 0.36f ? 0x143460 : h < 0.44f ? 0x185794 : h < 0.47f ? 0x208BAF
+                : h < 0.485f ? 0x52C2C2 : h < 0.50f ? 0xEAC786
+                : h < 0.555f ? 0x81AD50 : h < 0.635f ? 0x377853
+                : h < 0.675f ? 0x546651 : h < 0.72f ? 0x978A7D : 0xE7F1FF;
+        float gelo = latitude + 0.28f * (h - 0.5f);
+        MAPA[id] = gelo > 0.92f ? 0xF0F9FF : gelo > 0.89f ? 0xA3D8E4 : cor;
+        PRONTO[id] = true;
+    }
 
     private static void cubo(BufferBuilder b, Matrix4f m, Vector3f c, float r, float giro,
-                             boolean nuvens, float dano, boolean minha) {
-        Vector3f p = new Vector3f(), n = new Vector3f();
+                             Camada camada, float dano, boolean minha) {
+        boolean lua = camada == Camada.LUA;
+        int passo = lua ? 4 : 1;
+        float escala = 2f * passo / N;
+        float calor = minha || lua ? 0 : limitar(dano);
+        float largura = 0.022f * Math.min(dano, 1) + 0.018f * Math.max(0, dano - 1);
+        Vector3f p = new Vector3f(), n = new Vector3f(), u = new Vector3f(), v = new Vector3f();
         for (int face = 0; face < 6; face++) {
             int eixo = face / 2, lado = face % 2 * 2 - 1;
-            n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim));
-            if (p.set(n).mul(r).add(c).dot(n) >= 0) continue; // face escondida
-            float luz = Math.max(0.8f * fim, 0.3f + 0.7f * Math.max(0, n.dot(SOL)));
-            for (int i = 0; i < N; i++) for (int j = 0; j < N; j++) {
-                p.setComponent(eixo, lado);
-                p.setComponent((eixo + 1) % 3, (i + 0.5f) * 2 / N - 1);
-                p.setComponent((eixo + 2) % 3, (j + 0.5f) * 2 / N - 1);
-                float grao = 0.9f + 0.2f * hash(i, j, face);
-                int k0 = (face * N + i) * N + j;
-                if (!PRONTO[k0]) {
-                    PRONTO[k0] = true;
-                    H[k0] = fbm(p.x * 1.8f + 4, p.y * 1.8f, p.z * 1.8f);
-                    NU[k0] = fbm(p.x * 3 + 9, p.y * 6, p.z * 3);
-                    FE[k0] = Math.abs(fbm(p.x * 3 - 7, p.y * 3, p.z * 3 + 3) - 0.5f);
-                }
-                float h = H[k0];
+            float rx = lua ? 0.42f : 0.45f * (1 - fim), rz = lua ? 0 : 0.35f * (1 - fim);
+            n.zero().setComponent(eixo, lado).rotateY(giro).rotateX(rx).rotateZ(rz);
+            if (c.dot(n) + r >= 0) continue;
+            // Base da face: três rotações de vetores por face em vez de quatro por pixel.
+            u.zero().setComponent((eixo + 1) % 3, 1).rotateY(giro).rotateX(rx).rotateZ(rz);
+            v.zero().setComponent((eixo + 2) % 3, 1).rotateY(giro).rotateX(rx).rotateZ(rz);
+            float sol = n.dot(SOL), solU = u.dot(SOL), solV = v.dot(SOL);
+            float dx = u.x * escala * r, dy = u.y * escala * r, dz = u.z * escala * r;
+            float ex = v.x * escala * r, ey = v.y * escala * r, ez = v.z * escala * r;
+            for (int i = 0; i < N; i += passo) for (int j = 0; j < N; j += passo) {
+                int id = (face * N + i) * N + j;
+                if (!PRONTO[id]) cartografar(id, face, i, j, p);
+                float a = i * (2f / N) - 1, d = j * (2f / N) - 1;
+                float luz = limitar(0.22f + sol * 0.88f + (a * solU + d * solV) * 0.55f);
+                float brilho = (0.32f + 0.68f * luz) * (0.92f + 0.15f * SORTE[id]);
+                float alfa = 1;
                 int cor;
-                float alfa = 1, brilho = luz * grao;
-                if (nuvens) {
-                    alfa = NU[k0] > 0.56f ? 0.6f : 0;
-                    if (alfa == 0) continue;
-                    cor = 0xEDEDF2;
+                if (lua) {
+                    cor = H[id] < 0.4f ? 0x777989 : H[id] < 0.49f ? 0xADACB7 : 0xE0DCD2;
+                } else if (camada == Camada.NUVENS) {
+                    if (NU[id] < 0.535f) continue;
+                    alfa = (0.18f + 0.58f * limitar((NU[id] - 0.535f) * 6)) * (1 - 0.6f * calor);
+                    cor = mistura(0xEDF8FF, 0xFFAB81, calor);
+                    brilho = 0.32f + brilho * 0.68f;
                 } else {
-                    cor = h < 0.44f ? 0x1C3F78 : h < 0.48f ? 0x2F6FA8 : h < 0.51f ? 0xD6C58A
-                            : h < 0.60f ? (minha ? 0x5A9A3C : 0x66703F) : h < 0.66f ? (minha ? 0x2F6B2A : 0x5C4632)
-                            : h < 0.72f ? 0x777777 : 0xEEF2F5;
-                    if (FE[k0] < 0.045f * dano) {
-                        cor = 0xFF5A1F;
-                        brilho = grao;
+                    cor = mistura(MAPA[id], 0x962C29, calor * calor * 0.38f);
+                    // As cidades apagam aos poucos. Só as regiões habitáveis têm pontos de luz.
+                    if (H[id] >= 0.50f && H[id] < 0.59f && SORTE[id] > 0.94f + 0.06f * calor
+                            && luz < 0.35f && MAPA[id] != 0xF0F9FF && MAPA[id] != 0xA3D8E4) {
+                        float noite = 1 - luz / 0.35f;
+                        cor = mistura(cor, 0xFFCF78, noite);
+                        brilho += (1 - brilho) * noite;
+                    }
+                    if (largura > 0 && FE[id] < largura * 2) {
+                        // Borda carbonizada, lava laranja e um núcleo incandescente sem sombra.
+                        float calorLocal = 2 - FE[id] / largura;
+                        cor = calorLocal <= 1 ? mistura(cor, 0xF24717, calorLocal)
+                                : mistura(0xF24717, 0xFFE18A, calorLocal - 1);
+                        brilho += (1 - brilho) * limitar(calorLocal);
                     }
                 }
-                for (int k = 0; k < 4; k++) {
-                    p.setComponent(eixo, lado);
-                    p.setComponent((eixo + 1) % 3, (i + (k == 1 || k == 2 ? 1 : 0)) * 2f / N - 1);
-                    p.setComponent((eixo + 2) % 3, (j + k / 2) * 2f / N - 1);
-                    p.rotateY(giro).rotateX(0.45f * (1 - fim)).rotateZ(0.35f * (1 - fim)).mul(r).add(c);
-                    ponto(b, m, p.x, p.y, p.z, cor, Math.min(1, brilho), alfa);
-                }
+                float x = c.x + r * (n.x + a * u.x + d * v.x);
+                float y = c.y + r * (n.y + a * u.y + d * v.y);
+                float z = c.z + r * (n.z + a * u.z + d * v.z);
+                brilho = Math.min(1, brilho);
+                ponto(b, m, x, y, z, cor, brilho, alfa);
+                ponto(b, m, x + dx, y + dy, z + dz, cor, brilho, alfa);
+                ponto(b, m, x + dx + ex, y + dy + ey, z + dz + ez, cor, brilho, alfa);
+                ponto(b, m, x + ex, y + ey, z + ez, cor, brilho, alfa);
             }
         }
     }
 
-    /** Pedaços de rocha que se soltam depois da metade. */
-    private static void destrocos(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t) {
-        int total = (int) (Math.max(0, suave - 0.5f) * 300);
+    /** Órbita inclinada. A metade distante é ocultada pela superfície do planeta. */
+    private static void destrocos(BufferBuilder b, Matrix4f m, Vector3f c, float r, float t, boolean atras) {
+        int total = (int) (Math.max(0, suave - 0.5f) * 176);
+        if (total == 0) return;
+        Vector3f p = new Vector3f();
+        Vector3f normal = new Vector3f(c).normalize();
+        Vector3f u = new Vector3f(normal).cross(new Vector3f(0, 1, 0)).normalize();
+        Vector3f v = new Vector3f(normal).cross(u);
         for (int i = 0; i < total; i++) {
-            float ang = hash(i, 1, 2) * 6.283f + t * 0.002f;
-            float dist = r * (1.05f + (hash(i, 3, 4) + t * 0.0008f) % 1f * 0.6f);
-            float x = c.x + (float) Math.cos(ang) * dist;
-            float y = c.y + (float) Math.sin(ang) * dist * 0.75f;
-            float z = c.z + (float) Math.sin(ang) * dist * 0.65f;
-            float s = 0.2f + hash(i, 5, 6) * 0.8f;
-            int cor = i % 5 == 0 ? 0xFF7A33 : 0x55483F;
-            ponto(b, m, x - s, y, z, cor, 1, 1);
-            ponto(b, m, x, y - s, z, cor, 1, 1);
-            ponto(b, m, x + s, y, z, cor, 1, 1);
-            ponto(b, m, x, y + s, z, cor, 1, 1);
+            float ang = (hash(i, 1, 2) + (t % 3000) / 3000) * 6.2831855f;
+            float profundidade = (float) Math.sin(ang);
+            if ((profundidade > 0) != atras) continue;
+            float fase = (hash(i, 3, 4) + (t % 1250) / 1250) % 1f;
+            float dist = r * (1.12f + fase * 0.56f);
+            float x = (float) Math.cos(ang) * dist;
+            float y = (0.62f * profundidade + 0.16f * (hash(i, 8, 5) - 0.5f)) * dist;
+            float z = 0.58f * profundidade * dist;
+            p.set(c.x + u.x * x + v.x * y + normal.x * z,
+                  c.y + u.y * x + v.y * y + normal.y * z,
+                  c.z + u.z * x + v.z * y + normal.z * z);
+            float tam = r * (0.004f + hash(i, 5, 6) * 0.011f);
+            float alfa = limitar(8 * Math.min(fase, 1 - fase));
+            Colisao.bloco(b, m, p, tam, ang * 3 + i, i % 5 == 0 ? 0xFF882A : 0x80645E, alfa);
         }
     }
 
     private static void ponto(BufferBuilder b, Matrix4f m, float x, float y, float z, int cor, float luz, float alfa) {
-        float k = Math.max(0.55f * fim, verm);
-        cor = (int) ((cor >> 16 & 255) * (1 - k) + 150 * k) << 16
-                | (int) ((cor >> 8 & 255) * (1 - k) + 40 * k) << 8
-                | (int) ((cor & 255) * (1 - k) + 55 * k);
         b.vertex(m, x, y, z).color((int) ((cor >> 16 & 255) * luz), (int) ((cor >> 8 & 255) * luz),
                 (int) ((cor & 255) * luz), (int) (alfa * 255)).next();
     }

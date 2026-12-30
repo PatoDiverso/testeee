@@ -175,6 +175,7 @@ public final class Incursao {
         tempo++;
         Paz.tick(mundo, tempo, total);
         Guerra.tick(mundo, tempo, total);
+        if (!ativa) return; // A guerra pode encerrar a missão no meio deste tick.
         float progresso = Math.min(1f, (float) tempo / total);
         Melancolia.tick(mundo, tempo, total, progresso);
         Ruina.nivel(server, Colapso.nivel(progresso));
@@ -185,7 +186,7 @@ public final class Incursao {
         if (nucleo == null && !bombaUsada && tempo < total && tempo >= Math.max(100, total / 5) && !mundo.getPlayers().isEmpty()) {
             ServerPlayerEntity alvo = mundo.getPlayers().get(random.nextInt(mundo.getPlayers().size()));
             plantarBomba(server, alvo);
-            Paz.quebrarTregua();
+            if (nucleo != null) Paz.quebrarTregua();
         }
 
         // núcleo destruído: desarma a bomba deles, MAS NÃO destrói a outra Terra!
@@ -329,14 +330,19 @@ public final class Incursao {
     static boolean novaTerra() { return novaTerra; }
 
     static void acharTerra(MinecraftServer server) {
+        // Não perca os demais jogadores que já entraram no portal.
+        var pendentes = new java.util.HashMap<>(PORTAL_RESGATE);
         encerrar(server);
+        PORTAL_RESGATE.putAll(pendentes);
         Missao.resgatar(server); // solta os exilados; quem está no espaço fica lá
+        Ruina.parar(server);
         novaTerra = true;
         outraSobrou = false;
         avisar(server, "§a§lOutro universo. Há uma Terra aqui, e ela está inteira.");
     }
 
     public static void restaurar(MinecraftServer server) {
+        if (!ativa) Ruina.parar(server);
         if (!destruida) return;
         destruida = novaTerra = outraSobrou = false;
         enviarSync(server, 4f);
@@ -446,18 +452,18 @@ public final class Incursao {
         }
 
         // 1.5) Jogadores diante do portal roxo sendo levados para a Nova Terra
-        var itPortal = PORTAL_RESGATE.entrySet().iterator();
-        while (itPortal.hasNext()) {
-            var entry = itPortal.next();
-            UUID id = entry.getKey();
+        // acharTerra encerra a incursão e limpa mapas. Processe uma cópia das chaves.
+        for (UUID id : List.copyOf(PORTAL_RESGATE.keySet())) {
+            Integer restante = PORTAL_RESGATE.get(id);
+            if (restante == null) continue;
             ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
             if (p == null || !p.isAlive() || p.getWorld() != espaco) {
-                itPortal.remove();
+                PORTAL_RESGATE.remove(id);
                 continue;
             }
-            int resta = entry.getValue() - 1;
+            int resta = restante - 1;
             if (resta > 0) {
-                entry.setValue(resta);
+                PORTAL_RESGATE.put(id, resta);
                 if (resta % 4 == 0) {
                     espaco.spawnParticles(net.minecraft.particle.ParticleTypes.REVERSE_PORTAL,
                             p.getX(), p.getY() + 1.0, p.getZ(), 18, 2.5, 1.5, 2.5, 0.25);
@@ -466,7 +472,7 @@ public final class Incursao {
                 }
                 continue;
             }
-            itPortal.remove();
+            PORTAL_RESGATE.remove(id);
             p.getCommandTags().remove(Viagem.NO_ESPACO);
             if (!novaTerra) acharTerra(server);
             p.playSound(SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.MASTER, 1.4f, 0.6f);
@@ -620,41 +626,49 @@ public final class Incursao {
         encerrar(server, false);
     }
 
+    private static boolean podeFortificar(ServerWorld mundo, BlockPos pos) {
+        BlockState bloco = mundo.getBlockState(pos);
+        return !bloco.hasBlockEntity() && bloco.getHardness(mundo, pos) >= 0;
+    }
+
     static void plantarBomba(MinecraftServer server, ServerPlayerEntity p) {
         ServerWorld mundo = server.getOverworld();
         if (!ativa || bombaUsada || nucleo != null || tempo >= total) return;
+        BlockPos local = posicaoPerto(mundo, p.getBlockPos(), 30, 50);
+        if (!mundo.getBlockState(local).isReplaceable() || mundo.getBlockState(local).hasBlockEntity()
+                || local.getY() >= mundo.getTopY() - 1 || local.getY() <= mundo.getBottomY()) return;
         bombaUsada = true;
-        nucleo = posicaoPerto(mundo, p.getBlockPos(), 30, 50);
+        nucleo = local;
         blocoOriginal = mundo.getBlockState(nucleo);
 
-        // Fortificação de contenção ao redor da bomba para torná-la mais difícil de quebrar
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                BlockPos base = nucleo.add(dx, -1, dz);
-                if (mundo.getBlockState(base).isAir() || mundo.getBlockState(base).isReplaceable()
-                        || !mundo.getBlockState(base).isOf(Blocks.BEDROCK)) {
-                    mundo.setBlockState(base, (dx == 0 || dz == 0 ? Blocks.OBSIDIAN : Blocks.BLACKSTONE).getDefaultState());
+        if (mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR)) {
+            // Fortificação de contenção ao redor da bomba para torná-la mais difícil de quebrar
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos base = nucleo.add(dx, -1, dz);
+                    if (podeFortificar(mundo, base)) {
+                        mundo.setBlockState(base, (dx == 0 || dz == 0 ? Blocks.OBSIDIAN : Blocks.BLACKSTONE).getDefaultState());
+                    }
+                }
+            }
+            // 4 blocos de proteção lateral (obsidianas/blackstone) nos lados cardeais
+            for (int[] off : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                BlockPos lado = nucleo.add(off[0], 0, off[1]);
+                if (podeFortificar(mundo, lado))
+                    mundo.setBlockState(lado, Blocks.OBSIDIAN.getDefaultState());
+            }
+            // Pilares curtos nos cantos com lanterna das almas
+            for (int dx : new int[]{-1, 1}) {
+                for (int dz : new int[]{-1, 1}) {
+                    BlockPos canto = nucleo.add(dx, 0, dz);
+                    BlockPos topo = nucleo.add(dx, 1, dz);
+                    if (podeFortificar(mundo, canto))
+                        mundo.setBlockState(canto, Blocks.BLACKSTONE.getDefaultState());
+                    if (podeFortificar(mundo, topo))
+                        mundo.setBlockState(topo, Blocks.SOUL_LANTERN.getDefaultState());
                 }
             }
         }
-        // 4 blocos de proteção lateral (obsidianas/blackstone) nos lados cardeais
-        for (int[] off : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            BlockPos lado = nucleo.add(off[0], 0, off[1]);
-            if (!mundo.getBlockState(lado).isOf(Blocks.BEDROCK))
-                mundo.setBlockState(lado, Blocks.OBSIDIAN.getDefaultState());
-        }
-        // Pilares curtos nos cantos com lanterna das almas
-        for (int dx : new int[]{-1, 1}) {
-            for (int dz : new int[]{-1, 1}) {
-                BlockPos canto = nucleo.add(dx, 0, dz);
-                BlockPos topo = nucleo.add(dx, 1, dz);
-                if (!mundo.getBlockState(canto).isOf(Blocks.BEDROCK))
-                    mundo.setBlockState(canto, Blocks.BLACKSTONE.getDefaultState());
-                if (!mundo.getBlockState(topo).isOf(Blocks.BEDROCK))
-                    mundo.setBlockState(topo, Blocks.SOUL_LANTERN.getDefaultState());
-            }
-        }
-
         mundo.setBlockState(nucleo, Blocks.CRYING_OBSIDIAN.getDefaultState());
         // Timer próprio da bomba inimiga: sempre menor que o tempo restante da incursão
         int restanteIncursao = Math.max(200, total - tempo);
@@ -717,7 +731,7 @@ public final class Incursao {
     private static void bombaExplodiuSuaTerra(MinecraftServer server, ServerWorld mundo) {
         avisar(server, "§4§lA BOMBA DELES DETONOU! §cO chão está se partindo...");
         Multiverso.terminou(Multiverso.CAIU);
-        if (nucleo != null && mundo.isChunkLoaded(nucleo))
+        if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
         nucleo = null;
         bombaTempo = bombaTotal = 0;
@@ -788,6 +802,8 @@ public final class Incursao {
         avisar(server, "§7Sua Terra se foi. Você ficou à deriva no espaço... §eAguarde uma nave de resgate. §8(/incursao parar restaura a sua)");
     }
 
+    static boolean permiteRuina() { return ativa || depois > 0 || outraSobrou; }
+
     static boolean moraNaOutra() { return outraSobrou; }
 
     /** Posição da outra Terra no espaço: parada e perto, quando é a única que sobrou. */
@@ -817,7 +833,7 @@ public final class Incursao {
         ativa = false;
         destruida = true;
         novaTerra = false;
-        if (nucleo != null && mundo.isChunkLoaded(nucleo))
+        if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
         barra.clearPlayers();
         barraBomba.clearPlayers();
@@ -880,6 +896,7 @@ public final class Incursao {
         ServerWorld mundo = server.getOverworld();
         if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
             mundo.setBlockState(nucleo, blocoOriginal != null ? blocoOriginal : Blocks.AIR.getDefaultState());
+        if (!limparInvasores) Guerra.cancelarAlerta(mundo);
         if (limparInvasores) {
             for (UUID id : invasores) {
                 Entity e = mundo.getEntity(id);
@@ -897,8 +914,8 @@ public final class Incursao {
     }
 
     private static void sincronizar(MinecraftServer server, float progresso) {
-        barra.setPercent(Math.max(0f, 1f - progresso));
-        int resto = (total - tempo) / 20;
+        barra.setPercent(Math.min(1f, Math.max(0f, 1f - progresso)));
+        int resto = (Math.max(0, total - tempo) + 19) / 20;
         barra.setName(Text.literal(String.format("INCURSÃO (%d Terras) - colisão em %d:%02d", terras() - Integer.bitCount(destruidas), resto / 60, resto % 60)));
 
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {

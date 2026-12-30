@@ -88,28 +88,7 @@ final class MagnetoCliente {
         if (client.player == null || client.options.hudHidden || TelaMachado.segura(client) || DoomCliente.segura(client)
                 || !MagnetoPoderes.equipado(client.player)) return;
         ItemStack[] icones = ICONES;
-        int largura = 6 * 24 - 2;
-        int meio = g.getScaledWindowWidth() - largura / 2 - 6;
-        boolean cabe = g.getScaledWindowWidth() - largura - 6 > g.getScaledWindowWidth() / 2 + 95;
-        int y = g.getScaledWindowHeight() - (cabe ? 36 : 92);
-        int x0 = meio - largura / 2;
-
-        g.drawCenteredTextWithShadow(client.textRenderer,
-                "[" + (OrdemAtaques.posicao(OrdemAtaques.magneto, poder) + 1) + "/6] " + NOMES[poder], meio, y - 11, 0xFFB86BFF);
-        for (int i = 0; i < 6; i++) {
-            int x = x0 + i * 24, k = OrdemAtaques.magneto[i];
-            g.fill(x, y, x + 22, y + 22, 0xB0180C2E);
-            g.drawBorder(x, y, 22, 22, k == poder ? 0xFF38B8FF : 0xFF6A3A9A);
-            g.drawItem(icones[k], x + 3, y + 3);
-            if (recargas[k] > 0) {
-                g.getMatrices().push();
-                g.getMatrices().translate(0, 0, 200);
-                g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0000000);
-                g.drawCenteredTextWithShadow(client.textRenderer, recargas[k] + "s", x + 11, y + 7, 0xFFFFFFFF);
-                g.getMatrices().pop();
-            }
-        }
-        g.fill(x0, y + 24, x0 + largura, y + 28, 0xB0000000);
-        g.fill(x0, y + 24, x0 + largura * carga / 100, y + 28, carga > 50 ? 0xFF38B8FF : 0xFFB848FF);
+        Painel.barra(g, OrdemAtaques.magneto, NOMES, icones, poder, recargas,
+                0xFFCB94FF, carga, carga > 50 ? 0xFF38B8FF : 0xFFB848FF, -1);
     }
 }

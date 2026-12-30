@@ -68,7 +68,8 @@ final class Ruina {
             e.semente = nbt.getLong("semente");
             long[] chaves = nbt.getLongArray("chunks");
             byte[] niveis = nbt.getByteArray("niveis");
-            for (int i = 0; i < Math.min(chaves.length, niveis.length); i++) e.feitas.put(chaves[i], niveis[i]);
+            for (int i = 0; i < Math.min(chaves.length, niveis.length); i++)
+                if (niveis[i] >= 0 && niveis[i] < FRACAO.length) e.feitas.put(chaves[i], niveis[i]);
             return e;
         }
 
@@ -140,7 +141,8 @@ final class Ruina {
     private static void abrir(MinecraftServer server) {
         estado = server.getOverworld().getPersistentStateManager()
                 .getOrCreate(Estado::ler, Estado::new, "incursao_ruina");
-        if (estado.fase == DESTRUINDO) descobrir(server);
+        if (estado.fase == DESTRUINDO && estado.nivel >= 1 && estado.nivel < FRACAO.length
+                && Incursao.permiteRuina() && server.getOverworld().getGameRules().getBoolean(IncursaoMod.DESTRUIR)) descobrir(server);
         else if (estado.fase != PARADA) { // mundo salvo por uma versão antiga, no meio da restauração
             estado.fase = PARADA;
             estado.feitas.clear();
@@ -150,7 +152,8 @@ final class Ruina {
 
     /** Sobe o nível da destruição. Pode ser chamado todo tick. */
     static void nivel(MinecraftServer server, int nivel) {
-        if (estado == null || nivel <= 0) return;
+        if (estado == null || nivel <= 0 || nivel >= FRACAO.length
+                || !server.getOverworld().getGameRules().getBoolean(IncursaoMod.DESTRUIR)) return;
         if (estado.fase == DESTRUINDO && nivel <= estado.nivel) return;
         boolean comecando = estado.fase == PARADA;
         if (comecando) estado.semente = server.getOverworld().random.nextLong();
@@ -259,10 +262,15 @@ final class Ruina {
     private static void tick(MinecraftServer server) {
         if (estado == null || estado.fase == PARADA) return;
         ServerWorld mundo = server.getOverworld();
-        // a destruição pausa com o servidor vazio
-        if (server.getPlayerManager().getPlayerList().isEmpty()) return;
-        if (mundo.getPlayers().isEmpty()) { // ninguém vendo: não gasta o servidor (lag no espaço)
-            if (!distantes.isEmpty()) soltarTudo(mundo);
+        if (!Incursao.permiteRuina() || !mundo.getGameRules().getBoolean(IncursaoMod.DESTRUIR)) {
+            parar(server);
+            return;
+        }
+        if (mundo.getPlayers().isEmpty() || mundo.getGameRules().getInt(ORCAMENTO_MS) == 0) {
+            // Soltar tickets sem esquecer as colunas que ainda precisam ser processadas.
+            for (Tarefa t : distantes) longe.enqueue(t.pos.toLong());
+            if (proxima != null) longe.enqueue(proxima.pos.toLong());
+            soltarTudo(mundo);
             return;
         }
 
@@ -406,7 +414,8 @@ final class Ruina {
     }
 
     private static void trocar(ServerWorld mundo, BlockPos pos, BlockState novo) {
-        if (mundo.getBlockState(pos) == novo) return;
+        BlockState anterior = mundo.getBlockState(pos);
+        if (anterior == novo || anterior.hasBlockEntity()) return;
         mundo.setBlockState(pos, novo, FLAGS);
         blocosRestantes--;
     }

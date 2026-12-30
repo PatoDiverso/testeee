@@ -54,6 +54,11 @@ public class NaveVoadora extends Entity {
     static void registrar() {
         Registry.register(Registries.ENTITY_TYPE, new Identifier("incursao", "nave_voadora"), TIPO);
         ServerTickEvents.END_SERVER_TICK.register(NaveVoadora::embarcar);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID id = handler.getPlayer().getUuid();
+            ESPERA.remove(id);
+            CONTROLES.remove(id);
+        });
         ServerPlayNetworking.registerGlobalReceiver(new Identifier("incursao", "dobra"), (s, p, handler, buf, sender) -> {
             int destino = buf.readInt();
             s.execute(() -> dobrar(p, destino));
@@ -61,7 +66,10 @@ public class NaveVoadora extends Entity {
         ServerPlayNetworking.registerGlobalReceiver(CONTROLE, (s, p, handler, buf, sender) -> {
             boolean t = buf.readBoolean();
             float sub = MathHelper.clamp(buf.readFloat(), -1f, 1f);
-            s.execute(() -> CONTROLES.put(p.getUuid(), new float[]{t ? 1f : 0f, sub}));
+            if (!Float.isFinite(sub)) return;
+            s.execute(() -> {
+                if (p.getVehicle() instanceof NaveVoadora) CONTROLES.put(p.getUuid(), new float[]{t ? 1f : 0f, sub});
+            });
         });
     }
 
@@ -106,8 +114,8 @@ public class NaveVoadora extends Entity {
                 setYaw(getYaw() + MathHelper.wrapDegrees(p.getYaw() - getYaw()) * 0.15f);
                 setPitch(getPitch() + (p.getPitch() - getPitch()) * 0.35f);
                 // controles isolados por jogador: funciona tanto em singleplayer quanto em multiplayer/LAN
-                boolean usaTurbo = turbo;
-                float usaSubir = subir;
+                boolean usaTurbo = getWorld().isClient && turbo;
+                float usaSubir = getWorld().isClient ? subir : 0f;
                 if (!getWorld().isClient) {
                     float[] ctrl = CONTROLES.get(p.getUuid());
                     if (ctrl != null) {

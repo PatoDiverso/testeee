@@ -31,7 +31,7 @@ public class IncursaoClient implements ClientModInitializer {
         }
         Colisao.clarao(b, m, c, r * forca, forca);
     }
-    private static int relogio;
+    private static float pulso;
 
     @Override
     public void onInitializeClient() {
@@ -92,7 +92,7 @@ public class IncursaoClient implements ClientModInitializer {
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.isPaused()) return;
-            relogio++;
+            pulso = (pulso + 0.05f + 0.2f * Math.max(0, progresso)) % (float) (2 * Math.PI);
             if (surgindo < CHEGADA) surgindo++;
             Ventania.tick(client, depois || client.world != null
                     && client.world.getRegistryKey() == com.exemplo.incursao.Cosmos.ESPACO ? -1 : progresso);
@@ -125,15 +125,19 @@ public class IncursaoClient implements ClientModInitializer {
             g.fill(0, 0, w, h, 0x33202020); // o mundo perde a cor
             return;
         }
-        // bordas vermelhas que batem como um coração, cada vez mais rápido
-        float batida = (float) Math.pow(Math.abs(Math.sin(relogio * (0.05 + 0.2 * progresso))), 4);
-        int alfa = (int) ((progresso - 0.5f) * 2 * (25 + 45 * batida));
-        for (int i = 0; i < 6; i++) {
-            int e = (6 - i) * h / 40, cor = (alfa / 3) << 24 | 0x8B0000;
-            g.fill(0, 0, w, e, cor);
-            g.fill(0, h - e, w, h, cor);
-            g.fill(0, e, e, h - e, cor);
-            g.fill(w - e, e, w, h - e, cor);
+        var mc = net.minecraft.client.MinecraftClient.getInstance();
+        if (mc.world == null || (mc.world.getRegistryKey() != net.minecraft.world.World.OVERWORLD
+                && mc.world.getRegistryKey() != com.exemplo.incursao.Missao.OUTRA)) return;
+        float onda = (float) Math.sin(pulso + delta * (0.05f + 0.2f * progresso));
+        int alfa = (int) ((progresso - 0.5f) * 2 * (28 + 26 * onda * onda));
+        int cor = alfa << 24 | 0xA7210E;
+        g.fillGradient(0, 0, w, h / 6, cor, 0x00A7210E);
+        g.fillGradient(0, h - h / 6, w, h, 0x00A7210E, cor);
+        for (int i = 0; i < 8; i++) {
+            int e = (8 - i) * h / 64;
+            int lateral = (alfa / 8) << 24 | 0x901509;
+            g.fill(0, 0, e, h, lateral);
+            g.fill(w - e, 0, w, h, lateral);
         }
     }
 

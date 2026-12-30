@@ -47,6 +47,10 @@ public final class Guerra {
         if (tempo >= total || mundo.getPlayers().isEmpty()) return;
         // Contagem regressiva do alerta visual/sonoro antes de uma Terra destruir outra
         if (ataqueTempo > 0) {
+            if (Incursao.destruida(ataqueAtacante) || Incursao.destruida(ataqueAlvo)) {
+                cancelarAlerta(mundo);
+                return;
+            }
             ataqueTempo--;
             if (ataqueTempo % 10 == 0 || ataqueTempo == 0) enviarAlerta(mundo.getServer());
             if (ataqueTempo == 0 && ataqueAlvo >= 0 && !Incursao.destruida(ataqueAlvo)) {
@@ -154,6 +158,10 @@ public final class Guerra {
     static void limpar(ServerWorld mundo) {
         for (Invasor v : soldados(mundo)) v.discard();
         SOLDADOS.clear();
+        cancelarAlerta(mundo);
+    }
+
+    static void cancelarAlerta(ServerWorld mundo) {
         ataqueTempo = 0;
         ataqueAtacante = ataqueAlvo = -1;
         enviarAlerta(mundo.getServer());
