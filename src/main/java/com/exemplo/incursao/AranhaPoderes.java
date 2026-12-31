@@ -190,11 +190,6 @@ public final class AranhaPoderes extends PersistentState {
             w.spawnParticles(ParticleTypes.CLOUD, p.getX(), p.getY() + 0.2, p.getZ(), 12, 0.35, 0.08, 0.35, 0.05);
             w.spawnParticles(ParticleTypes.END_ROD, p.getX(), p.getY() + 0.3, p.getZ(), 6, 0.25, 0.1, 0.25, 0.04);
             w.playSound(null, p.getBlockPos(), SoundEvents.ENTITY_ENDER_DRAGON_FLAP, SoundCategory.PLAYERS, 0.45f, 1.45f);
-            for (ServerPlayerEntity obs : net.fabricmc.fabric.api.networking.v1.PlayerLookup.world(w)) {
-                PacketByteBuf out = PacketByteBufs.create();
-                out.writeUuid(p.getUuid());
-                ServerPlayNetworking.send(obs, DUPLO_PULO, out);
-            }
         }));
 
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> SENTIDO_CD.clear());

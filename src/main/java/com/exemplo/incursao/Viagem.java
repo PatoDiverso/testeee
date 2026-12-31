@@ -101,9 +101,10 @@ final class Viagem {
                 Missao.voltouParaCasa(novo); // morrer também é voltar: eles revidam
             }
             if (velho.getCommandTags().contains(NO_ESPACO)) exilarNoEspaco(novo);
-            else if (velho.getCommandTags().contains(NA_OUTRA)) {
+            else if (Incursao.fase == Fase.IMPACTO && velho.getCommandTags().contains(NA_OUTRA)) {
                 novo.addCommandTag(NA_OUTRA);
                 ServerWorld la = novo.server.getWorld(Missao.OUTRA);
+                if (la == null) return;
                 la.getChunk(0, 0);
                 int y = la.getTopPosition(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, BlockPos.ORIGIN).getY();
                 novo.teleport(la, 0.5, y, 0.5, 0, 0);
@@ -285,6 +286,8 @@ final class Viagem {
     static void exilarPerto(ServerPlayerEntity p, net.minecraft.util.math.Vec3d centroPlaneta,
                             String titulo, String subtitulo) {
         ServerWorld e = p.server.getWorld(ESPACO);
+        if (e == null) return;
+        p.removeScoreboardTag(NA_OUTRA);
         net.minecraft.util.math.Vec3d destino = centroPlaneta.add(0, 420, 1000);
         e.getChunk(BlockPos.ofFloored(destino));
         p.addCommandTag(NO_ESPACO);
@@ -299,12 +302,13 @@ final class Viagem {
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_GENERIC_EXPLODE, net.minecraft.sound.SoundCategory.MASTER, 1.5f, 0.45f);
         p.playSound(net.minecraft.sound.SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, net.minecraft.sound.SoundCategory.MASTER, 1.2f, 0.5f);
         // Teleporta SEM nave para que o jogador fique à deriva e a nave de resgate 3D venha buscá-lo!
-        Incursao.iniciarDeriva(p, e);
+        Resgate.preparar(p);
         double dx = centroPlaneta.x - destino.x;
         double dz = centroPlaneta.z - destino.z;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         p.teleport(e, destino.x, destino.y, destino.z, yaw, 18f);
-        p.setVelocity(0, 0.05, 0);
+        p.setVelocity(0, 0, 0);
+        Resgate.iniciar(p);
         p.velocityModified = true;
         p.fallDistance = 0f;
         p.sendMessage(Text.literal("§8Você foi lançado no vácuo... Aguarde uma nave de resgate."), false);

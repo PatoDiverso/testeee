@@ -33,7 +33,19 @@ import java.util.*;
 public final class Missao {
     public static final RegistryKey<World> OUTRA =
             RegistryKey.of(RegistryKeys.WORLD, new Identifier("incursao", "outra_terra"));
-    private static BlockPos naveAqui;
+    private static BlockPos naveAqui, origem;
+    private static int morada;
+
+    private static BlockPos referencia(MinecraftServer s) {
+        if (origem == null) origem = pousoEmCasa(s);
+        return origem;
+    }
+
+    static void escolherMoradia(MinecraftServer s, int indice) {
+        referencia(s);
+        morada = indice;
+    }
+
     private static boolean aberta;
     // cada Terra inimiga é uma região da mesma dimensão, a DISTANCIA blocos da anterior
     private static final int DISTANCIA = 20000;
@@ -46,12 +58,12 @@ public final class Missao {
 
     /** Número da Terra (0 = a principal) onde fica a posição. */
     static int regiao(MinecraftServer server, BlockPos pos) {
-        return Math.max(0, Math.round((pos.getX() - pousoEmCasa(server).getX()) / (float) DISTANCIA));
+        return Math.max(0, Math.round((pos.getX() - referencia(server).getX()) / (float) DISTANCIA));
     }
 
     /** Ponto de chegada da Terra i. */
     private static BlockPos base(ServerWorld la, int i) {
-        BlockPos b = pousoEmCasa(la.getServer()).add(i * DISTANCIA, 0, 0); // usa o spawn se não houver nave
+        BlockPos b = referencia(la.getServer()).add(i * DISTANCIA, 0, 0); // usa o spawn se não houver nave
         la.getChunk(b);
         return la.getTopPosition(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, b);
     }
@@ -66,6 +78,8 @@ public final class Missao {
     }
 
     private static boolean temBomba(MinecraftServer server, int i) {
+        ServerWorld la = server.getWorld(OUTRA);
+        if (la != null) bombas.removeIf(b -> !la.getBlockState(b).isOf(Blocks.TNT));
         return bombas.stream().anyMatch(b -> regiao(server, b) == i);
     }
 
@@ -111,6 +125,8 @@ public final class Missao {
 
     static void iniciar(MinecraftServer server, ServerPlayerEntity alvo) {
         ServerWorld aqui = server.getOverworld();
+        origem = null;
+        morada = 0;
         aberta = true;
         bombas.clear();
         Incursao.avisar(server, "§eCrie a bomba e o kit da nave. Use o kit no chão para construí-la.");
@@ -134,7 +150,7 @@ public final class Missao {
             }
             if (!bomba) return ActionResult.PASS;
             int terra = la ? regiao(p.server, pos) : 0;
-            if (!aberta || !la || terra >= Incursao.terras() - 1 || Incursao.destruida(terra)) {
+            if (!Incursao.aceitaBomba() || !aberta || !la || terra >= Incursao.terras() - 1 || Incursao.destruida(terra)) {
                 p.sendMessage(Text.literal("§7A bomba só pode ser plantada em outra Terra."), true);
             } else if (temBomba(p.server, terra)) {
                 p.sendMessage(Text.literal("§7Esta Terra já tem uma bomba."), true);
@@ -181,24 +197,33 @@ public final class Missao {
                 return TypedActionResult.pass(item);
             }
             ServerWorld la = p.server.getWorld(OUTRA);
-            for (BlockPos b : bombas)
-                if (la != null && la.isChunkLoaded(b) && la.getBlockState(b).isOf(Blocks.TNT)) {
-                    la.setBlockState(b, Blocks.AIR.getDefaultState());
-                    la.createExplosion(null, b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5, 8f, la.getGameRules().getBoolean(IncursaoMod.DESTRUIR) ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
-                }
-            item.decrement(1);
+            if (la == null || !Incursao.aceitaBomba()) return TypedActionResult.fail(item);
             Set<Integer> alvos = new HashSet<>();
-            for (BlockPos b : bombas) alvos.add(regiao(p.server, b));
+            var cargas = new java.util.ArrayList<BlockPos>();
+            for (BlockPos b : bombas) {
+                int i = regiao(p.server, b);
+                if (Incursao.destruida(i) || !la.getBlockState(b).isOf(Blocks.TNT)) continue;
+                alvos.add(i);
+                cargas.add(b);
+            }
+            if (cargas.isEmpty()) return TypedActionResult.fail(item);
+            // Retirar todas as cargas antes de qualquer explosão em cadeia.
+            for (BlockPos b : cargas) la.setBlockState(b, Blocks.AIR.getDefaultState());
             bombas.clear();
+            item.decrement(1);
             Incursao.avisar(p.server, "§a§lDETONAÇÃO REMOTA!");
             Incursao.destruirTerras(p.server, alvos);
+            // Só aplicar dano depois que os ocupantes já foram evacuados.
+            for (BlockPos b : cargas)
+                la.createExplosion(null, b.getX()+0.5, b.getY()+0.5, b.getZ()+0.5, 8f,
+                    la.getGameRules().getBoolean(IncursaoMod.DESTRUIR) ? World.ExplosionSourceType.TNT : World.ExplosionSourceType.NONE);
             return TypedActionResult.success(item);
         });
     }
 
     static boolean aberta() { return aberta; }
 
-    static BlockPos moradia(MinecraftServer server) { return base(server.getWorld(OUTRA), 0); }
+    static BlockPos moradia(MinecraftServer server) { return base(server.getWorld(OUTRA), morada); }
 
     static BlockPos chegarNaOutra(ServerPlayerEntity p, int terra) {
         ServerWorld la = p.server.getWorld(OUTRA);
@@ -224,13 +249,29 @@ public final class Missao {
         if (la == null) return;
         relogio++;
         if (Incursao.moraNaOutra()) { // moram aqui, junto com os inimigos
+            for (ServerPlayerEntity p : List.copyOf(la.getPlayers())) {
+                if (!p.isAlive() || p.isSpectator() || regiao(server,p.getBlockPos()) == morada) continue;
+                BlockPos b = moradia(server);
+                NaveVoadora.transferir(p,la,new net.minecraft.util.math.Vec3d(b.getX()+4.5,180,b.getZ()+0.5));
+            }
             if (relogio % 600 == 0) for (ServerPlayerEntity p : la.getPlayers()) guardar(la, p);
             return;
         }
         if (!aberta) { // ninguém fica preso do outro lado (nem após reiniciar o jogo)
-            for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
-                if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
+            if (Incursao.fase == Fase.IMPACTO) return;
+            for (ServerPlayerEntity p : List.copyOf(la.getPlayers())) {
+                if (!p.isAlive()) continue;
+                p.removeScoreboardTag(Viagem.NA_OUTRA);
+                if (Incursao.semCasa()) Viagem.exilarNoEspaco(p);
+                else voltar(server,p);
+            }
             return;
+        }
+        for (ServerPlayerEntity p : List.copyOf(la.getPlayers())) {
+            int i = regiao(server,p.getBlockPos());
+            if (p.isAlive() && i < Incursao.terras()-1 && Incursao.destruida(i))
+                Viagem.exilarPerto(p,Cosmos.outra(Incursao.progressoAtual(),i,Incursao.terras()).pos(),
+                    "§cTerra destruída", "§bAguarde o resgate");
         }
         if (!la.getPlayers().isEmpty() && la.getGameRules().getBoolean(IncursaoMod.DESTRUIR)) arruinar(la);
         if (relogio % 5 == 0) for (ServerPlayerEntity p : la.getPlayers()) inferno(la, p);
@@ -293,6 +334,7 @@ public final class Missao {
     /** Sua Terra vai cair: quem está do outro lado fica lá. */
     static void prender(MinecraftServer server) {
         aberta = false;
+        if (server.getWorld(OUTRA) == null) return;
         for (ServerPlayerEntity p : server.getWorld(OUTRA).getPlayers()) p.addCommandTag(Viagem.NA_OUTRA);
     }
 
@@ -309,7 +351,7 @@ public final class Missao {
         aberta = false;
         if (la == null) return;
         for (ServerPlayerEntity p : List.copyOf(la.getPlayers()))
-            if (!p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
+            if (!Incursao.moraNaOutra() && !p.getCommandTags().contains(Viagem.NA_OUTRA)) voltar(server, p);
         for (UUID id : guardas) {
             Entity e = la.getEntity(id);
             if (e != null) e.discard();

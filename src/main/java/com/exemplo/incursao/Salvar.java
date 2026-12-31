@@ -23,9 +23,9 @@ import java.util.*;
  */
 final class Salvar {
     private static final String[][] CAMPOS = {
-        {"Incursao", "ativa:Z", "destruida:Z", "novaTerra:Z", "tempo:I", "total:I", "depois:I", "empurrando:Z", "jaSegurou:Z", "empurrao:I", "terras:I", "destruidas:I", "nucleo:P", "blocoOriginal:S", "bombaTempo:I", "bombaUsada:Z", "quebrando:I", "outraSobrou:Z", "bombaTotal:I", "invasores:*U",
-            "RACHAS:UP", "DERIVA:UI", "NAVES_RESGATE:UU", "DOBRA_RESGATE:UI", "PORTAL_RESGATE:UI"},
-        {"Missao", "naveAqui:P", "preparadas:I", "bombas:*P", "aberta:Z", "guardas:*U"},
+        {"Incursao", "destruida:Z", "novaTerra:Z", "tempo:I", "total:I", "depois:I", "jaSegurou:Z", "empurrao:I", "terras:I", "destruidas:I", "nucleo:P", "blocoOriginal:S", "bombaTempo:I", "bombaUsada:Z", "quebrando:I", "outraSobrou:Z", "bombaTotal:I", "invasores:*U",
+            "RACHAS:UP"},
+        {"Missao", "origem:P", "morada:I", "naveAqui:P", "preparadas:I", "bombas:*P", "aberta:Z", "guardas:*U"},
         {"Paz", "emissarios:*U", "pagos:I", "blocoAqui:P", "hostis:Z", "respondeu:Z", "desistiram:Z", "falhou:Z", "ataque:Z", "disparo:I", "espera:I"},
         {"Multiverso", "ultimo:I", "contagem:I", "vila:P"},
         {"Melancolia", "ecos:*U", "inimigos:*U", "chefeVeio:Z", "rochas:UI", "chefesSpawnados:*U"},
@@ -60,6 +60,7 @@ final class Salvar {
         if (bloquearGravacao) return;
         try {
             NbtCompound tudo = new NbtCompound();
+            tudo.putString("fase", Incursao.fase.name());
             for (String[] grupo : CAMPOS) {
                 for (int i = 1; i < grupo.length; i++) {
                     String[] c = grupo[i].split(":");
@@ -105,6 +106,10 @@ final class Salvar {
         if (!origem.exists()) return;
         try {
             NbtCompound tudo = NbtIo.readCompressed(origem);
+            Incursao.fase = tudo.contains("fase") ? Fase.valueOf(tudo.getString("fase"))
+                : Fase.legado(tudo.getBoolean("Incursao.ativa"), tudo.getBoolean("Incursao.empurrando"),
+                  tudo.getInt("Incursao.quebrando"), tudo.getInt("Incursao.depois"),
+                  tudo.getInt("Incursao.tempo"), tudo.getInt("Incursao.total"));
             for (String[] grupo : CAMPOS) {
                 for (int i = 1; i < grupo.length; i++) {
                     String[] c = grupo[i].split(":");
@@ -153,6 +158,8 @@ final class Salvar {
             }
             ((ServerBossBar) campo("Incursao", "barra").get(null)).clearPlayers();
             ((ServerBossBar) campo("Incursao", "barraBomba").get(null)).clearPlayers();
+            Incursao.fase = Fase.REPOUSO;
+            Resgate.limpar();
             Missao.limparSessao();
             Paz.limparSessao();
         } catch (Exception e) {

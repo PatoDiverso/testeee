@@ -193,9 +193,12 @@ final class Ruina {
                 for (Path arquivo : arquivos) {
                     String[] nome = arquivo.getFileName().toString().split("\\.");
                     try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(arquivo)))) {
+                        byte[] offsets = in.readNBytes(4096);
+                        if (offsets.length != 4096) continue; // região ainda sem tabela completa
+                        var tabela = java.nio.ByteBuffer.wrap(offsets);
                         int rx = Integer.parseInt(nome[1]), rz = Integer.parseInt(nome[2]);
                         for (int i = 0; i < 1024; i++)
-                            if (in.readInt() != 0) achadas.add(ChunkPos.toLong(rx * 32 + (i & 31), rz * 32 + (i >> 5)));
+                            if (tabela.getInt() != 0) achadas.add(ChunkPos.toLong(rx * 32 + (i & 31), rz * 32 + (i >> 5)));
                     } catch (IOException | RuntimeException e) {
                         System.err.println("[incursao] regiao ignorada " + arquivo + ": " + e);
                     }

@@ -101,7 +101,20 @@ public class NaveVoadora extends Entity {
     public static float incursao = -1;
     public static int terras = 2; // ligado pelo cliente, como "incursao"
 
-    private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave) {}
+    private record Espera(ServerWorld mundo, int ticks, NaveVoadora nave, int tentativas) {
+        Espera(ServerWorld mundo, int ticks, NaveVoadora nave) { this(mundo,ticks,nave,0); }
+
+        void repetir(ServerPlayerEntity p) {
+            if (tentativas < 3) ESPERA.put(p.getUuid(), new Espera(mundo,5,null,tentativas+1));
+            else p.sendMessage(Text.literal("§eFalha no embarque. Proteção de queda ativada."),false);
+        }
+    }
+
+    private static void estabilizar(ServerPlayerEntity p) {
+        p.setVelocity(Vec3d.ZERO);
+        p.velocityModified = true;
+        p.fallDistance = 0;
+    }
     private static final Map<UUID, Espera> ESPERA = new HashMap<>();
 
     public boolean noEspaco() { return getWorld().getRegistryKey() == Cosmos.ESPACO && getX() < SOLO_LUA; }
@@ -112,6 +125,10 @@ public class NaveVoadora extends Entity {
     @Override
     public void tick() {
         super.tick();
+        if (!getWorld().isClient && getCommandTags().contains(Resgate.BUSCANDO)) {
+            if (Incursao.emResgate(getUuid())) return;
+            if (!hasPassengers() && age > 5) { discard(); return; }
+        }
         if (isLogicalSideForUpdatingMovement()) {
             if (getControllingPassenger() instanceof PlayerEntity p) {
                 // a nave vira suavemente para onde você olha
@@ -142,6 +159,7 @@ public class NaveVoadora extends Entity {
             } else {
                 setVelocity(getVelocity().x * 0.8, -0.12, getVelocity().z * 0.8);
             }
+            if (noEspaco() && getVelocity().lengthSquared() > 64) setVelocity(getVelocity().normalize().multiply(8));
             move(MovementType.SELF, getVelocity());
             if (noEspaco()) bater();
         }
@@ -149,13 +167,13 @@ public class NaveVoadora extends Entity {
         else if (age > 40 && getControllingPassenger() instanceof ServerPlayerEntity p) viajar(p);
     }
 
-    /** Turbo no espaço: até 600 m/s longe de tudo, freando sozinho perto de um planeta. */
+    /** Turbo no espaço: até 160 m/s longe de tudo, freando sozinho perto de um planeta. */
     private double hiper() {
         double livre = Double.MAX_VALUE;
         float prog = getWorld().isClient ? incursao : Incursao.progressoOutra();
         for (Cosmos.Corpo c : Cosmos.corpos(prog, getWorld().getTime(), getWorld().isClient ? terras : Incursao.terras()))
             livre = Math.min(livre, Cosmos.distanciaCubo(getPos(), c) - c.raio());
-        return MathHelper.clamp(livre / 50, 8, 30);
+        return MathHelper.clamp(livre / 50, 5, 8);
     }
 
     private void bater() {
@@ -204,9 +222,11 @@ public class NaveVoadora extends Entity {
     private void viajar(ServerPlayerEntity p) {
         if (ESPERA.containsKey(p.getUuid())) return;
         MinecraftServer s = p.getServer();
-        if (noEspaco() && Incursao.semCasa() && getPos().distanceTo(Cosmos.FENDA) < 200) { // atravessou a fenda
+        if (noEspaco() && Incursao.semCasa() && !Incursao.moraNaOutra() && getPos().distanceTo(Cosmos.FENDA) < 200) { // atravessou a fenda
+            ServerWorld nova = s.getWorld(Cosmos.NOVA);
+            if (nova == null) return;
             Incursao.acharTerra(s);
-            transferir(p, p.getServerWorld(), Cosmos.orbita(Cosmos.CASA));
+            transferir(p, nova, new Vec3d(4.5,180,0.5));
             return;
         }
         if (p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
@@ -219,7 +239,7 @@ public class NaveVoadora extends Entity {
             boolean la = getWorld().getRegistryKey() == Missao.OUTRA;
             if (!la && getWorld().getRegistryKey() != World.OVERWORLD && getWorld().getRegistryKey() != Cosmos.NOVA) return;
             transferir(p, s.getWorld(Cosmos.ESPACO), Cosmos.orbita(la ? Cosmos.outra(Incursao.progressoOutra(),
-                    Missao.regiao(s, getBlockPos()), Incursao.terras()) : Cosmos.CASA));
+                    Incursao.moraNaOutra() ? 0 : Missao.regiao(s, getBlockPos()), Incursao.terras()) : Cosmos.CASA));
             return;
         }
         if (Cosmos.distanciaCubo(getPos(), Cosmos.lua(getWorld().getTime())) < Cosmos.LUA.raio() + 40) {
@@ -288,6 +308,8 @@ public class NaveVoadora extends Entity {
 
     /** Leva piloto e nave para outro lugar; a nave reaparece meio segundo depois. */
     static void transferir(ServerPlayerEntity p, ServerWorld destino, Vec3d pos) {
+        if (destino == null || !p.isAlive()) return;
+        estabilizar(p);
         ESPERA.put(p.getUuid(), new Espera(destino, 10, null));
         Entity velha = p.getVehicle();
         p.stopRiding();
@@ -296,6 +318,7 @@ public class NaveVoadora extends Entity {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 300, 4));
         destino.getChunk(BlockPos.ofFloored(pos));
         p.teleport(destino, pos.x, pos.y, pos.z, p.getYaw(), 0);
+        estabilizar(p);
     }
 
     private static void embarcar(MinecraftServer s) {
@@ -315,22 +338,31 @@ public class NaveVoadora extends Entity {
         for (UUID id : List.copyOf(ESPERA.keySet())) {
             Espera e = ESPERA.get(id);
             if (e == null) continue;
-            if (e.ticks() > 0) {
-                ESPERA.put(id, new Espera(e.mundo(), e.ticks() - 1, e.nave()));
-                continue;
-            }
             ESPERA.remove(id);
             ServerPlayerEntity p = s.getPlayerManager().getPlayer(id);
-            if (p == null || !p.isAlive() || p.getWorld() != e.mundo()) continue;
-            if (p.getVehicle() instanceof NaveVoadora) continue;
-            NaveVoadora nave = e.nave();
-            if (nave == null || nave.isRemoved()) {
-                nave = TIPO.create(e.mundo());
-                if (nave == null) continue;
-                nave.refreshPositionAndAngles(p.getX(), p.getY(), p.getZ(), p.getYaw(), 0);
-                if (!e.mundo().spawnEntity(nave)) continue;
+            if (p == null || !p.isAlive() || p.isSpectator() || p.getWorld() != e.mundo() || p.getVehicle() != null) continue;
+            estabilizar(p);
+            if (e.ticks() > 0) {
+                ESPERA.put(id, new Espera(e.mundo(), e.ticks()-1, e.nave(), e.tentativas()));
+                continue;
             }
-            p.startRiding(nave, true);
+            NaveVoadora nave = e.nave();
+            if (nave == null || nave.isRemoved() || nave.hasPassengers() || nave.getWorld() != e.mundo()) {
+                nave = TIPO.create(e.mundo());
+                if (nave == null) {
+                    e.repetir(p);
+                    continue;
+                }
+                nave.refreshPositionAndAngles(p.getX(), p.getY(), p.getZ(), p.getYaw(), 0);
+                if (!e.mundo().spawnEntity(nave)) {
+                    e.repetir(p);
+                    continue;
+                }
+            }
+            if (!p.startRiding(nave, true)) {
+                if (!nave.hasPassengers()) nave.discard();
+                e.repetir(p);
+            }
         }
     }
 
@@ -340,7 +372,9 @@ public class NaveVoadora extends Entity {
             p.sendMessage(Text.literal("§7A dobra só funciona pilotando no espaço."), true);
             return;
         }
-        if (destino == 3 && Incursao.semCasa()) { // vale até para quem está exilado
+        if (Incursao.emResgate(n.getUuid())) return;
+        if (destino == 0 && Incursao.semCasa()) return;
+        if (destino == 3 && Incursao.semCasa() && !Incursao.moraNaOutra()) { // vale até para quem está exilado
             transferir(p, p.getServerWorld(), Cosmos.FENDA.add(0, 0, 900));
             return;
         }
@@ -366,7 +400,8 @@ public class NaveVoadora extends Entity {
     @Override
     public ActionResult interact(PlayerEntity player, Hand hand) {
         // A nave em aproximação é reservada para o jogador do pedido de socorro.
-        if (!getWorld().isClient && Incursao.emResgate(getUuid())) return ActionResult.FAIL;
+        if (!getWorld().isClient && (Incursao.emResgate(getUuid()) || ESPERA.containsKey(player.getUuid())
+                || ESPERA.values().stream().anyMatch(e -> e.nave() == this))) return ActionResult.FAIL;
         if (player.shouldCancelInteraction() || hasPassengers()) return ActionResult.PASS;
         if (!getWorld().isClient) player.startRiding(this);
         return ActionResult.success(getWorld().isClient);
