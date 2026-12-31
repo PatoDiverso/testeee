@@ -48,6 +48,7 @@ public class IncursaoMod implements ModInitializer {
         Teia.registrar();
         AranhaPoderes.registrar();
         DoomPoderes.registrar();
+        Battleworld.registrar();
         Invasor.registrar();
         NaveVoadora.registrar();
         Viagem.registrar();

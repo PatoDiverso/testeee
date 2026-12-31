@@ -119,7 +119,7 @@ public class NaveVoadora extends Entity {
 
     public boolean noEspaco() { return getWorld().getRegistryKey() == Cosmos.ESPACO && getX() < SOLO_LUA; }
 
-    private static final int SOLO_LUA = 150000; // daqui em diante é o chão da Lua
+    private static final int SOLO_LUA = Lua.SOLO; // daqui em diante é o chão da Lua
     private static final BlockPos LUA_CENTRO = new BlockPos(200000, 100, 0);
 
     @Override
@@ -222,6 +222,7 @@ public class NaveVoadora extends Entity {
     private void viajar(ServerPlayerEntity p) {
         if (ESPERA.containsKey(p.getUuid())) return;
         MinecraftServer s = p.getServer();
+        if (getWorld().getRegistryKey() == Cosmos.ESPACO && Lua.noSolo(p.getX()) && Incursao.luaDestruida()) return;
         if (noEspaco() && Incursao.semCasa() && !Incursao.moraNaOutra() && getPos().distanceTo(Cosmos.FENDA) < 200) { // atravessou a fenda
             ServerWorld nova = s.getWorld(Cosmos.NOVA);
             if (nova == null) return;
@@ -230,6 +231,20 @@ public class NaveVoadora extends Entity {
             return;
         }
         if (p.getCommandTags().contains(Viagem.NO_ESPACO)) return;
+        if (getWorld().getRegistryKey()==Battleworld.MUNDO) {
+            if (getY()>=ALTURA_ESPACO)
+                transferir(p,s.getWorld(Cosmos.ESPACO),Battleworld.PLANETA.pos().add(0,0,650));
+            return;
+        }
+        if (noEspaco() && Battleworld.pronto(s) && Cosmos.distanciaCubo(getPos(),Battleworld.PLANETA)<430) {
+            var bw=Battleworld.get(s);
+            ServerWorld w=s.getWorld(Battleworld.MUNDO);
+            if(w!=null){
+                transferir(p,w,new Vec3d(bw.origem+.5,116,137.5));
+                p.sendMessage(Text.literal("§6Battleworld §f• Castelo central. Suba até Y 220 para sair."),false);
+            }
+            return;
+        }
         if (!noEspaco()) {
             if (getY() < ALTURA_ESPACO) return;
             if (getWorld().getRegistryKey() == Cosmos.ESPACO) { // decolando da Lua
@@ -242,12 +257,13 @@ public class NaveVoadora extends Entity {
                     Incursao.moraNaOutra() ? 0 : Missao.regiao(s, getBlockPos()), Incursao.terras()) : Cosmos.CASA));
             return;
         }
-        if (Cosmos.distanciaCubo(getPos(), Cosmos.lua(getWorld().getTime())) < Cosmos.LUA.raio() + 40) {
+        if (!Incursao.luaDestruida() && Cosmos.distanciaCubo(getPos(), Cosmos.lua(getWorld().getTime())) < Cosmos.LUA.raio() + 40) {
             for (int x = -3; x <= 3; x++)
                 for (int z = -3; z <= 3; z++) gerarLua(p.getServerWorld(), (LUA_CENTRO.getX() >> 4) + x, z);
             transferir(p, p.getServerWorld(), new Vec3d(LUA_CENTRO.getX() + 4.5, 130, LUA_CENTRO.getZ() + 0.5));
             return;
         }
+        if (Incursao.aguardaImpacto()) return;
         // -1 = a sua Terra; 0 em diante = as inimigas
         for (int i = -1; i < Incursao.terras() - 1; i++) {
             boolean la = i >= 0;
@@ -317,7 +333,7 @@ public class NaveVoadora extends Entity {
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 300));
         p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 300, 4));
         destino.getChunk(BlockPos.ofFloored(pos));
-        p.teleport(destino, pos.x, pos.y, pos.z, p.getYaw(), 0);
+        p.teleport(destino, pos.x, pos.y, pos.z, pos.equals(Battleworld.PLANETA.pos().add(0,0,650)) ? 180f : p.getYaw(), 0);
         estabilizar(p);
     }
 
@@ -325,13 +341,13 @@ public class NaveVoadora extends Entity {
         ServerWorld espaco = s.getWorld(Cosmos.ESPACO);
         if (espaco != null)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
-                if (p.getX() >= SOLO_LUA) expandirLua(p);
+                if (!Incursao.luaDestruida() && p.getX() >= SOLO_LUA) expandirLua(p);
                 // Sem transferência registrada, o resgate de Incursao cuida da deriva.
                 // Isso inclui a recuperação depois de uma queda do servidor.
             }
         if (espaco != null && s.getTicks() % 10 == 0)
             for (ServerPlayerEntity p : espaco.getPlayers()) {
-                if (p.getX() < SOLO_LUA) continue; // gravidade baixa só na Lua
+                if (Incursao.luaDestruida() || p.getX() < SOLO_LUA) continue; // gravidade baixa só na Lua
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 40, 2, true, false));
                 p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOW_FALLING, 40, 0, true, false));
             }
@@ -373,6 +389,12 @@ public class NaveVoadora extends Entity {
             return;
         }
         if (Incursao.emResgate(n.getUuid())) return;
+        if (Incursao.aguardaImpacto()) return;
+        if (destino == 9) {
+            if(Battleworld.pronto(p.server))transferir(p,p.getServerWorld(),Battleworld.PLANETA.pos().add(0,0,650));
+            return;
+        }
+        if (destino == 2 && Incursao.luaDestruida() && !Incursao.moraNaOutra()) return;
         if (destino == 0 && Incursao.semCasa()) return;
         if (destino == 3 && Incursao.semCasa() && !Incursao.moraNaOutra()) { // vale até para quem está exilado
             transferir(p, p.getServerWorld(), Cosmos.FENDA.add(0, 0, 900));

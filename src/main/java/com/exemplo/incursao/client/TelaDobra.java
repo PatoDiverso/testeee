@@ -16,7 +16,7 @@ final class TelaDobra extends Screen {
             boolean temOutra = IncursaoClient.sobrou || (IncursaoClient.progresso >= 0 && !Feixe.morta(0));
             if (i == 1 && !temOutra) continue;
             if (i == 0 && IncursaoClient.semTerra) continue;
-            if (i == 2 && IncursaoClient.semTerra && !IncursaoClient.sobrou) continue;
+            if (i == 2 && IncursaoClient.luaDestruida() && !IncursaoClient.sobrou) continue;
             if (i == 3 && (!IncursaoClient.semTerra || IncursaoClient.sobrou)) continue;
             int destino = i;
             String nome = i == 3 ? "Sinal de outro universo"
@@ -27,6 +27,9 @@ final class TelaDobra extends Screen {
                 close();
             }).dimensions(width / 2 - 137, height / 2 - 40 + linha++ * 24, 180, 20).build());
         }
+        if (MosaicoCliente.pronto()) addDrawableChild(ButtonWidget.builder(Text.literal("§aBattleworld"),botao->{
+            Salto.iniciar(9);close();
+        }).dimensions(width/2-137,height/2-40+linha*24,180,20).build());
         if (IncursaoClient.progresso < 0) return;
         for (int i = 1; i < IncursaoClient.terras - 1; i++) { // coluna das Terras extras
             if (Feixe.morta(i)) continue;

@@ -9,7 +9,7 @@ import java.util.List;
 
 /** Colisão e destruição dentro do próprio mundo, sem tomar a câmera: as Terras se partem em blocos. */
 public final class Colisao {
-    static final int QUEBRA = 140;          // tick em que as Terras se partem
+    static final int QUEBRA = com.exemplo.incursao.Lua.QUEBRA_TERRA;          // tick em que as Terras se partem
     static int choque = -1;                 // ticks desde o impacto; -1 = não há
     static int vitoria = -1;                // ticks desde a destruição da Terra inimiga
 

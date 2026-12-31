@@ -10,7 +10,10 @@ public class IncursaoClient implements ClientModInitializer {
     /** De 0 a 1 durante a incursão; -1 sem incursão. */
     public static float progresso = -1f;
     static int terras = 2; // quantas Terras há na incursão
-    static boolean depois, semTerra, sobrou;
+    static boolean depois, semTerra, sobrou, luaPerdida;
+    static boolean luaDestruida() {
+        return luaPerdida || Colisao.choque >= com.exemplo.incursao.Lua.QUEBRA_LUA;
+    }
     static final int CHEGADA = 120; // ticks da fenda até a outra Terra aparecer inteira
     static int surgindo = CHEGADA;
 
@@ -35,6 +38,7 @@ public class IncursaoClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        MosaicoCliente.registrar();
         EspacoCliente.registrar();
         AneisCliente.registrar();
         AneisVfx.registrar();
@@ -56,7 +60,10 @@ public class IncursaoClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(IncursaoMod.SYNC, (client, handler, buf, sender) -> {
             float p = buf.readFloat();
             client.execute(() -> {
-                if (p >= 200) {
+                if (p >= com.exemplo.incursao.Lua.SYNC_IMPACTO) {
+                    Colisao.choque = (int)p - com.exemplo.incursao.Lua.SYNC_IMPACTO;
+                    progresso = 1;
+                } else if (p >= 200) {
                     Feixe.destruidas = (int) p - 200;
                 } else if (p >= 100) {
                     terras = (int) p - 100;
@@ -64,9 +71,10 @@ public class IncursaoClient implements ClientModInitializer {
                     Colisao.vitoria = 0;
                     Colisao.ondeExplodiu = Math.max(0, progresso);
                 } else if (p == 3) { // sua Terra destruída (vale para quem entrou depois)
-                    semTerra = true;
+                    luaPerdida = semTerra = true;
                     if (Colisao.choque < 0) Colisao.choque = 6000;
                 } else if (p == 4 || p == 5) { // restaurada, ou achada em outro universo
+                    luaPerdida = p == 5;
                     if (p == 5 && semTerra) Salto.chegar();
                     if (p == 4 || semTerra) Colisao.limpar();
                     semTerra = sobrou = false;
@@ -87,7 +95,7 @@ public class IncursaoClient implements ClientModInitializer {
             terras = 2;
             Feixe.atacou = false;
             Feixe.destruidas = 0;
-            depois = semTerra = sobrou = false;
+            luaPerdida = depois = semTerra = sobrou = false;
             Colisao.limpar();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> {

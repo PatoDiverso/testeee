@@ -46,7 +46,7 @@ final class Resgate {
         if (e == null) return;
         for (UUID id : List.copyOf(ativos.keySet())) {
             var p = s.getPlayerManager().getPlayer(id);
-            if (p == null || p.getWorld() != e || !p.isAlive() || p.isSpectator() || p.getX() >= 150000) {
+            if (p == null || p.getWorld() != e || !p.isAlive() || p.isSpectator() || Lua.noSolo(p.getX())) {
                 ativos.remove(id).soltar();
                 if (p != null) {
                     p.removeScoreboardTag(PASSAGEIRO);
@@ -56,7 +56,7 @@ final class Resgate {
         }
         for (var p : List.copyOf(e.getPlayers())) {
             UUID id = p.getUuid();
-            if (!p.isAlive() || p.isSpectator() || p.getX() >= 150000 || NaveVoadora.embarquePendente(id)) continue;
+            if (!p.isAlive() || p.isSpectator() || Lua.noSolo(p.getX()) || NaveVoadora.embarquePendente(id)) continue;
             Resgate r = ativos.get(id);
             if (r == null) {
                 if (p.getVehicle() != null && !p.getCommandTags().contains(PASSAGEIRO)) {
@@ -108,6 +108,16 @@ final class Resgate {
                     e.spawnParticles(curso.etapa == PORTAL ? ParticleTypes.REVERSE_PORTAL : ParticleTypes.END_ROD,
                         p.getX(),p.getY()+1,p.getZ(),12,2,1,2,0.18);
                 return false;
+            }
+            if (Incursao.aguardaImpacto()) {
+                if (curso.tempo % 20 == 0) p.sendMessage(Text.literal("§bAguardando a onda de choque passar..."),true);
+                return false;
+            }
+            if (Incursao.semCasa() && !Incursao.moraNaOutra() && Battleworld.existe(s)) {
+                nave.removeScoreboardTag(BUSCANDO);
+                nave.setVelocity(Vec3d.ZERO);
+                p.sendMessage(Text.literal("§bVocê está no comando. §fUse V quando o Battleworld terminar de se formar."),false);
+                return true;
             }
             if (Incursao.semCasa() && !Incursao.moraNaOutra()) {
                 if (curso.etapa == DOBRA) {

@@ -133,6 +133,7 @@ public final class Incursao {
         ServerWorld mundo = server.getOverworld();
         Random random = mundo.random;
         Missao.tick(server);
+        if (luaDestruida()) evacuarLua(server);
         Resgate.tick(server);
         if (destruida && server.getTicks() % 20 == 0) semTerra(server);
 
@@ -152,6 +153,7 @@ public final class Incursao {
 
         if (fase == Fase.RUPTURA) {
             rachar(mundo, quebrando);
+            if (quebrando >= 141) abalarLua(server, quebrando-141);
             if (++quebrando > 200) mudarDeTerra(server, mundo);
             return;
         }
@@ -239,8 +241,13 @@ public final class Incursao {
                 for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList())
                     p.playSound(net.minecraft.sound.SoundEvent.of(new net.minecraft.util.Identifier("incursao", "colisao")), SoundCategory.MASTER, 1f, 1f);
             }
-            impacto(server, tempo - total);
-            if (tempo >= total + 440) colidir(server, mundo);
+            int decorrido = tempo - total;
+            if (decorrido % 10 == 0) enviarSync(server, Lua.SYNC_IMPACTO + decorrido);
+            if (decorrido >= Lua.QUEBRA_TERRA && decorrido < Lua.QUEBRA_LUA)
+                abalarLua(server, decorrido - Lua.QUEBRA_TERRA);
+            if (decorrido == Lua.QUEBRA_LUA) evacuarLua(server);
+            impacto(server, decorrido);
+            if (tempo >= total + Lua.FIM) colidir(server, mundo);
             return;
         }
         // farol no Núcleo (com aura roxa ameaçadora), reforço de guardas e distância na tela
@@ -331,6 +338,40 @@ public final class Incursao {
         }
     }
 
+    static boolean luaDestruida() {
+        return Lua.destruida(destruida, fase == Fase.IMPACTO ? tempo-total : -1);
+    }
+
+    static boolean aguardaImpacto() {
+        return fase == Fase.IMPACTO && tempo-total >= Lua.QUEBRA_TERRA;
+    }
+
+    private static void abalarLua(MinecraftServer server, int t) {
+        ServerWorld e = server.getWorld(Cosmos.ESPACO);
+        if (e == null || t % 4 != 0) return;
+        for (ServerPlayerEntity p : e.getPlayers()) {
+            if (!Lua.noSolo(p.getX()) || !p.isAlive()) continue;
+            if (t % 20 == 0) {
+                p.sendMessage(Text.literal("§cA Lua está se partindo! §f" + (3-t/20) + " s"),true);
+                p.playSound(SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.MASTER,0.65f,0.55f+t/120f);
+            }
+            e.spawnParticles(net.minecraft.particle.ParticleTypes.ASH,p.getX(),p.getY()+2,p.getZ(),
+                12+t/2,6,3,6,0.06);
+        }
+    }
+
+    private static void evacuarLua(MinecraftServer server) {
+        ServerWorld e = server.getWorld(Cosmos.ESPACO);
+        if (e == null) return;
+        for (ServerPlayerEntity p : List.copyOf(e.getPlayers())) {
+            if (!p.isAlive() || !Lua.noSolo(p.getX())) continue;
+            e.spawnParticles(net.minecraft.particle.ParticleTypes.EXPLOSION_EMITTER,
+                p.getX(),p.getY()+1,p.getZ(),3,3,2,3,0);
+            Vec3d centro = Cosmos.lua(e.getTime()).pos();
+            Viagem.exilarPerto(p,centro,"§cA LUA SE PARTIU","§bVocê foi lançado entre os destroços.");
+        }
+    }
+
     static boolean semCasa() { return destruida && !novaTerra; }
 
     static boolean novaTerra() { return novaTerra; }
@@ -346,7 +387,6 @@ public final class Incursao {
 
     public static void restaurar(MinecraftServer server) {
         if (!fase.ativa()) Ruina.parar(server);
-        if (!destruida) return;
         destruida = novaTerra = outraSobrou = false;
         enviarSync(server, 4f);
     }
@@ -622,6 +662,7 @@ public final class Incursao {
         destruidas = 0;
         sincronizar(server,-1f);
         Ruina.nivel(server, 4);
+        evacuarLua(server);
         semTerra(server);
         avisar(server, "§7Sua Terra se foi. Você ficou à deriva no espaço... §eAguarde uma nave de resgate. §8(/incursao parar restaura a sua)");
     }
@@ -655,6 +696,7 @@ public final class Incursao {
         }
         Ruina.nivel(server, 4);
         fase = Fase.CINZAS;
+        Battleworld.colisao(server);
         destruida = true;
         novaTerra = false;
         if (nucleo != null && mundo.isChunkLoaded(nucleo) && mundo.getBlockState(nucleo).isOf(Blocks.CRYING_OBSIDIAN))
